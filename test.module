@@ -1,0 +1,5 @@
+#!name=G1 Import Test
+#!desc=Import check only
+
+[Rule]
+IP-CIDR,192.0.2.123/32,DIRECT,no-resolve

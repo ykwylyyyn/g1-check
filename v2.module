@@ -1,0 +1,8 @@
+#!name=G1 Check v2
+#!desc=Read-only checklist with a version-pinned HTML page
+
+[Rule]
+IP-CIDR,192.0.2.123/32,DIRECT,no-resolve
+
+[Map Local]
+^http://192\.0\.2\.123(?::80)?/g1/?$ data-type=file data="https://raw.githubusercontent.com/ykwylyyyn/g1-check/11ac572ad54493401baeb8e4796084fbe2d8cd1c/G1-Check.html" header="Content-Type:text/html"
