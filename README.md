@@ -78,7 +78,8 @@ https://one.google.com:8443/g1diag
 
 白屏时按这个顺序判断：
 
-- 打开 `http://192.0.2.123/g1diag?format=json`（或 HTTPS 入口的 `?format=json`）。能看到 JSON 说明脚本已生效，问题在 HTML 页面渲染；也是白屏说明脚本没有被调用。
+- 打开 `http://192.0.2.123/g1diag?ping=1`（或 HTTPS 入口的 `?ping=1`）。显示 `G1 DIAG OK` 说明脚本已生效；也是白屏说明脚本没有被调用。
+- 再打开 `?format=json`。能看到 JSON 说明脚本和报告生成正常，问题在 HTML 页面渲染。
 - 打开 `https://one.google.com/g1-sku-report`。如果它也是白屏，先修 g1-acq-plus 的模块/HTTPS 解密/证书/全局路由，而不是诊断页。
 - 确认 **G1 ACQ Diag** 已启用、全局路由为「配置」、VPN 已连接；如果 Safari 把 `http://` 自动升级成了 `https://`，直接改用上面的 `:8443` 入口。
 

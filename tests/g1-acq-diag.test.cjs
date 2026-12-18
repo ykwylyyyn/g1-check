@@ -81,6 +81,11 @@ assert.strictEqual(report.chain.g1acq, false);
 report = json({}, "https://one.google.com:8443/g1diag?format=json").report;
 assert.ok(report.diagnosis.title.includes("还没有捕获"));
 
+// 2c. Tiny ping endpoint
+result = run({}, { url: PAGE + "?ping=1", method: "GET" });
+assert.strictEqual(result.doneArg.response.status, 200);
+assert.strictEqual(result.doneArg.response.body, "G1 DIAG OK");
+
 // 3. Rewrite hit with dead Ultra target
 report = json({ "g1.debug.logs.v1": JSON.stringify([log()]) }, PAGE + "?format=json").report;
 assert.strictEqual(report.diagnosis.level, "error");

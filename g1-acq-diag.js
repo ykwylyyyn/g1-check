@@ -1148,6 +1148,11 @@
     return;
   }
 
+  if (query("ping") === "1") {
+    $done({ response: { status: 200, headers: { "Content-Type": "text/plain; charset=utf-8", "Cache-Control": "no-store" }, body: "G1 DIAG OK" } });
+    return;
+  }
+
   var report = buildReport();
   var format = query("format");
   if (format === "json") {

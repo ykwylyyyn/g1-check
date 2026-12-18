@@ -152,7 +152,7 @@ https://one.google.com:8443/g1diag
 
 > 诊断页本身走 HTTP，不需要 MITM；模块用 `force-http-engine-hosts` 让 `192.0.2.123` 的请求走 HTTP 引擎，由 `http-request` 脚本直接返回页面/JSON。HTTPS 入口 `one.google.com:8443` 走 MITM，由同一个脚本返回页面/JSON。g1-acq 的日志仍需要 g1-acq-plus 模块和 HTTPS 解密/证书正常。页面每 2 秒自动轮询。
 >
-> 如果页面白屏：先打开 `?format=json` 看脚本是否被调用（能看到 JSON 说明脚本生效、问题在 HTML 渲染；也是白屏说明脚本没被调用）；再打开 `https://one.google.com/g1-sku-report` 检查 g1-acq-plus 的模块/MITM/证书/全局路由是否正常。
+> 如果页面白屏：先打开 `?ping=1` 看脚本是否被调用（显示 `G1 DIAG OK` 说明脚本生效；也是白屏说明脚本没被调用）；再打开 `?format=json` 看报告生成是否正常；最后打开 `https://one.google.com/g1-sku-report` 检查 g1-acq-plus 的模块/MITM/证书/全局路由是否正常。
 >
 > 诊断页按 g1-acq-plus `v9.7.0` 的持久化键（`g1.sku.mappings.v1`、`g1.debug.logs.v1`、`g1.pro.annual.test.v1`、`g1.sku.scan.v1`）读取；旧版脚本如果没写这些键，页面会显示没有日志。
 
