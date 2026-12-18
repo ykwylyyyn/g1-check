@@ -1,0 +1,100 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; img-src data:; form-action 'none'; base-uri 'none'; connect-src 'none'">
+<link rel="icon" href="data:,">
+<title>G1 · 订阅核对</title>
+<style>
+*{box-sizing:border-box}body{margin:0 auto;padding:26px 16px 44px;max-width:560px;font:16px/1.55 -apple-system,BlinkMacSystemFont,sans-serif;background:#f2f5f7;color:#142d39}
+header,footer{padding:0 4px}small{font:600 12px ui-monospace,monospace;color:#12685d;letter-spacing:1px}
+h1,h2,p{margin:0}h1{font-size:29px;margin:6px 0}h2{font-size:17px}p,footer{font-size:14px;color:#526672}section{background:white;border:1px solid #dbe2e6;border-radius:16px;padding:16px;margin:14px 0}b{font:600 13px ui-monospace,monospace;color:#107668;margin-right:10px}label{display:block;font-size:14px;font-weight:500;margin:12px 0 0}
+select,button,textarea,.pick{font:inherit;font-size:16px;width:100%;padding:10px;border:1px solid #cbd8de;border-radius:10px;background:#fff;color:#183543;min-height:46px;margin-top:5px}
+button,.pick{cursor:pointer;display:block;text-align:center;font-weight:600;color:#12685d;background:#edf8f5;border-color:#cce6df;position:relative}
+#input{position:absolute;inset:0;width:100%;opacity:0;cursor:pointer}#copy{background:#12685d;color:white}#clear{border:0;background:none;color:#536976}textarea{font:14px/1.65 ui-monospace,monospace;resize:vertical;background:#f5f8f9}
+#msg{padding-top:8px}#verdict{font-size:18px;line-height:1.4;margin:6px 0;font-weight:650}#summary{border-left:4px solid #157366}#summary.warn{border-left-color:#b96016}.warn #verdict{color:#93450a}
+</style></head><body>
+<header><small>G1 / 本机只读 · 1.0</small><h1>订阅核对</h1><p>对照 iPhone 里的已有订阅和账号权益。无需发起购买，无需登录此页面。</p></header>
+<section><h2><b>01</b>网页改写记录</h2>
+<p>可选。仅提取旧版报告中的状态、时间和次数，原文件请留在本机。</p>
+<label class="pick">选择已有的 G1 报告（JSON）<input id="input" type="file" accept=".json,application/json" aria-label="选择已有的 G1 报告"></label>
+<p id="msg" role="status">未导入。可以跳过这一步。</p></section>
+<section><h2><b>02</b>Apple 订阅</h2>
+<p>打开「设置 → 你的姓名 → 订阅」，查看对应的订阅详情。已关闭续订但尚未到期的，仍选有效。</p>
+<label>当前状态<select id="apple"><option>未核对</option><option>有效期内</option><option>已到期</option><option>未找到订阅</option><option>只看到购买弹窗</option><option>状态不明确</option></select></label>
+</section>
+<section><h2><b>03</b>Google One 账号</h2>
+<p>在官方 App 查看当前会员方案。请核对会员名称与容量，避免把家庭共享容量当作本人购买。</p>
+<label>是否为当时订阅的 Google 账号<select id="account"><option>未确认</option><option>已确认相同</option><option>不同账号</option></select></label>
+<label>与 Apple 订阅详情对照<select id="plan"><option>未核对或无法比较</option><option>当前方案相符</option><option>当前方案不同</option><option>没有对应权益</option><option>来自家庭共享</option></select></label>
+</section>
+<section id="summary" aria-live="polite"><small>核对结果</small><div id="verdict">等待核对</div><p id="guide"></p>
+<label>脱敏摘要<textarea id="out" rows="10" readonly spellcheck="false"></textarea></label>
+<button id="copy">复制核对结果</button><p id="notice" role="status"></p><button id="clear">清空本页</button></section>
+<footer>本页不连接 Apple 或 Google，不保存表单。刷新会清空输入。网页替换次数无法证明原生购买调用、交易签名或服务端验单结果。</footer>
+<script>
+'use strict';
+const el=id=>document.getElementById(id);
+const keys=['apple','account','plan'];
+let web='未提供', seq=0;
+function summary(r){
+ if(!r || r.schemaVersion!==1 || typeof r.reportVersion!=='string' || !r.test || !r.scan) throw Error();
+ if(r.storageAvailable===false) return '原模块存储不可用';
+ const t=r.test, n=t.hitCount;
+ const labels=new Map([['rewritten','脚本记录已替换'],['no-match','未命中规则'],['config-error','配置异常'],['non-text','非文本响应'],['','没有执行记录']]);
+ if(!labels.has(t.status)||!Number.isSafeInteger(n)||n<0)throw Error();
+ if((t.status==='rewritten')!==(n>0)) return '计数与状态冲突，无法判断';
+ let when='时间未知';
+ if(typeof t.updatedAt==='string' && /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/.test(t.updatedAt) && Number.isFinite(Date.parse(t.updatedAt))){
+   const d=new Date(t.updatedAt);
+   when=d.toISOString()===t.updatedAt ? d.toISOString().slice(0,19).replace('T',' ')+' UTC' : '时间无效';
+ }
+ return labels.get(t.status)+' · '+n+' 次 · '+when;
+}
+function check(a,c,p){
+ if(c===2) return ['账号不同','切回订阅时使用的 Google 账号再核对。',true];
+ if(p===4)return ['存在家庭共享','共享权益不能用于确认本人的购买归属。',true];
+ if(a===4)return ['仅看到购买弹窗','弹窗无法证明交易完成。请查看已有订阅和购买历史。',true];
+ if(a===0||a===5)return ['等待核对 Apple 订阅','请先确认订阅是否仍在有效期内。'];
+ if(c!==1)return ['账号归属待确认','先确认当前登录的 Google 账号。'];
+ if(a===1){
+   if(p===1)return ['两端显示相符','按你填写的状态，两端显示一致。无法确认是否来自同一笔交易。'];
+   if(p===2||p===3)return ['两端显示有差异','核对生效日期和购买所用的 App。不要重复购买，仍有差异请联系官方支持。',true];
+   return ['Apple 端显示有效','还需对照 Google One 当前会员方案。'];
+ }
+ return [a===2?'所选 Apple 订阅已到期':'未找到对应的 Apple 订阅','核对购买渠道、购买历史和其他订阅来源。无法由此判断服务端是否拒绝交易。',true];
+}
+function draw(){
+ const [title,hint,warn]=check(...keys.map(k=>el(k).selectedIndex));
+ el('verdict').textContent=title;el('guide').textContent=hint;
+ el('summary').classList.toggle('warn',!!warn);el('notice').textContent='';
+ el('out').value=['G1 订阅核对 / 本地摘要','网页记录  '+web,'Apple 订阅（手动）  '+el('apple').value,'Google 账号（手动）  '+el('account').value,'方案对照（手动）  '+el('plan').value,'结论  '+title,'StoreKit 调用与交易商品 ID  未观测','Google 后台验单与商品映射  未观测','网页记录与交易关联  未证实'].join('\n');
+}
+keys.forEach(k=>{el(k).onchange=draw});
+el('input').onchange=async function(){
+ const file=this.files[0];if(!file)return;
+ const id=++seq;this.value='';web='读取中';el('msg').textContent=web;draw();
+ try{
+   if(file.size>2097152) throw Error();
+   const report=JSON.parse((await file.text()).replace(/^\uFEFF/,''));
+   if(seq!==id)return;
+   web=summary(report);el('msg').textContent='最近一次方案页记录 · '+web;
+ }catch(e){
+   if(seq!==id)return;
+   web='无可用记录';el('msg').textContent='无法读取。请选择 2 MB 以内的原模块报告 JSON，或跳过。';
+ }draw();
+};
+el('copy').onclick=async()=>{
+ const o=el('out');let ok=false;
+ o.focus();o.select();o.setSelectionRange(0,o.value.length);
+ try{ok=document.execCommand('copy')}catch(e){}
+ if(!ok && navigator.clipboard)try{await navigator.clipboard.writeText(o.value);ok=true}catch(e){}
+ el('notice').textContent=ok?'已复制脱敏摘要。':'请长按上方摘要，选择全选并复制。';
+};
+function reset(){
+ ++seq;web='未提供';keys.forEach(k=>el(k).selectedIndex=0);
+ el('input').value='';el('msg').textContent='未导入。可以跳过这一步。';draw();
+}
+el('clear').onclick=reset;reset();
+</script></body></html>
