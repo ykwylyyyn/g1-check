@@ -206,6 +206,24 @@ https://one.google.com:8443/g1diag
 - 不能恢复被下架的 SKU 或改变促销资格；
 - 不能验证 Android Play 侧（需在 MuMu/Play 端另行检查）。
 
+### 自动同步到 GitHub 与联动调试
+
+模块里有一条 `type=cron` 脚本（`cronexpr="0 */5 * * * *"`），每 5 分钟运行一次：
+
+1. 读取本机持久化记录，生成诊断快照（`mapping`、`test`、`manual`、最近 10 条 `logs`、`chain`、`diagnosis`）；
+2. 只有快照哈希变化时才上传；
+3. 用 `$httpClient.post` 把快照作为评论追加到私有仓库 `ykwylyyyn/g1-acq-logs` 的 issue #1；
+4. 页面上的「立即同步」按钮可以手动触发同一条上传路径。
+
+需要的 Token：fine-grained PAT，Repository access 只选 `g1-acq-logs`，Permissions 给 **Issues: Read and write**。Token 只保存在手机 Shadowrocket 持久化存储，页面只显示「已保存」，不会回显。
+
+联动调试的方式：我这边可以按 5 分钟周期读取 issue #1 的新评论，分析 `diagnosis`、日志和目标 SKU，必要时更新模块/脚本并推送。限制：
+
+- cron 需要 Shadowrocket 在运行/被系统调度，iOS 后台可能延迟；
+- GitHub API + 轮询有秒到分钟级延迟，不是流式实时；
+- StoreKit 付款框仍要人工记录，cron 无法自动读取；
+- 不要把原始账号、收据、Cookie 发到公开仓库；日志快照只进私有仓库。
+
 ## 六、代码级验证记录
 
 在本机用 Node 模拟 Shadowrocket 脚本环境验证过：

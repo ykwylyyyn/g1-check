@@ -11,7 +11,7 @@ const vm = require("vm");
 const code = fs.readFileSync(path.join(__dirname, "..", "g1-acq-diag.js"), "utf8");
 const PAGE = "http://192.0.2.123/g1diag";
 
-function run(storeData, request) {
+function run(storeData, request, httpClient) {
   const data = Object.assign({}, storeData || {});
   const store = {
     read(key) {
@@ -26,6 +26,7 @@ function run(storeData, request) {
   const sandbox = {
     $persistentStore: store,
     $request: request,
+    $httpClient: httpClient || undefined,
     $done(arg) { doneArg = arg; },
     console: { log() {}, error() {} },
     Date, JSON, Math, Number, String, Object, Array, RegExp, Error, isFinite,
@@ -140,5 +141,40 @@ report = json({
   "g1.debug.logs.v1": JSON.stringify([log({ rewritten: ["g1.ios.2tb.ai.m -> g1.2tb.ai.12months_ip_90p (x1)"] })])
 }, PAGE + "?format=json").report;
 assert.strictEqual(report.latest.targetStatus.status, "promo_off");
+
+// 12. Sync config save (token must not be echoed in report)
+const posts = [];
+const httpClient = { post(opts, cb) { posts.push(opts); cb(null, { status: 201 }, "{}"); } };
+let syncRun = run({ "g1.debug.logs.v1": JSON.stringify([log()]) }, {
+  url: PAGE + "?format=json",
+  method: "POST",
+  body: "action=sync-config&enabled=1&owner=ykwylyyyn&repo=g1-acq-logs&issue=1&device=iphone&intervalMin=5&token=github_pat_test"
+}, httpClient);
+let syncJson = JSON.parse(syncRun.doneArg.response.body);
+assert.strictEqual(syncJson.ok, true);
+assert.strictEqual(syncJson.report.sync.tokenSet, true);
+assert.ok(!JSON.stringify(syncJson.report).includes("github_pat_test"), "token must not leak in report");
+assert.strictEqual(posts.length, 0);
+
+// 13. Manual sync-now posts a g1-diag comment
+syncRun = run(syncRun.data, { url: PAGE + "?format=json", method: "POST", body: "action=sync-now" }, httpClient);
+syncJson = JSON.parse(syncRun.doneArg.response.body);
+assert.strictEqual(syncJson.ok, true);
+assert.strictEqual(posts.length, 1);
+assert.ok(posts[0].url.endsWith("/repos/ykwylyyyn/g1-acq-logs/issues/1/comments"));
+assert.ok(posts[0].body.includes("<!-- g1-diag -->"));
+assert.ok(posts[0].body.includes("schemaVersion"));
+assert.ok(syncJson.report.sync.lastResult.startsWith("ok 201"));
+
+// 14. Cron run uploads when snapshot changed
+const syncRecord = JSON.parse(syncRun.data["g1.acq.diag.sync.v1"]);
+syncRecord.lastHash = "";
+const cronStore = Object.assign({}, syncRun.data, {
+  "g1.acq.diag.sync.v1": JSON.stringify(syncRecord),
+  "g1.debug.logs.v1": JSON.stringify([log({ at: "2026-12-18T07:00:00.000Z" })])
+});
+const cronRun = run(cronStore, null, httpClient);
+assert.ok(cronRun.doneArg, "cron should call $done");
+assert.strictEqual(posts.length, 2);
 
 console.log("g1-acq-diag tests passed");

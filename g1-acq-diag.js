@@ -21,18 +21,25 @@
   var SCAN_KEY = "g1.sku.scan.v1";
   var DEBUG_KEY = "g1.debug.logs.v1";
   var MANUAL_KEY = "g1.acq.diag.manual.v1";
+  var SYNC_KEY = "g1.acq.diag.sync.v1";
   var MAX_LOGS = 25;
   var MAX_SKUS = 300;
+
+  var isCron = typeof $request === "undefined" || !$request || !$request.url;
+  var method = (typeof $request === "object" && $request && $request.method) ? String($request.method).toUpperCase() : "GET";
+  var store = (typeof $persistentStore !== "undefined") ? $persistentStore : null;
+  var storageAvailable = !!(store && typeof store.read === "function" && typeof store.write === "function");
+
+  if (isCron) {
+    runCronSync();
+    return;
+  }
 
   var url = typeof $request === "object" && $request ? String($request.url || "") : "";
   if (!/^(?:http:\/\/192\.0\.2\.123(?::80)?|https:\/\/one\.google\.com:8443)\/g1diag\/?(?:\?.*)?$/.test(url)) {
     $done({});
     return;
   }
-
-  var method = (typeof $request === "object" && $request && $request.method) ? String($request.method).toUpperCase() : "GET";
-  var store = (typeof $persistentStore !== "undefined") ? $persistentStore : null;
-  var storageAvailable = !!(store && typeof store.read === "function" && typeof store.write === "function");
 
   function query(name) {
     var at = url.indexOf("?");
@@ -178,6 +185,210 @@
       currency: str(raw.currency, 8),
       url: str(raw.url, 260)
     };
+  }
+
+  function sanitizeDevice(value) {
+    var device = str(value, 40).replace(/[^A-Za-z0-9._-]/g, "_");
+    return device || "iphone";
+  }
+
+  function getSyncRaw() {
+    var raw = readJSON(SYNC_KEY);
+    if (!raw || typeof raw !== "object" || Array.isArray(raw)) raw = {};
+    return {
+      enabled: raw.enabled === true,
+      owner: str(raw.owner, 60) || "ykwylyyyn",
+      repo: str(raw.repo, 60) || "g1-acq-logs",
+      issue: num(raw.issue, 1000000) || 1,
+      device: sanitizeDevice(raw.device),
+      token: str(raw.token, 300),
+      intervalMin: Math.max(1, Math.min(60, num(raw.intervalMin, 60) || 5)),
+      lastSyncAt: iso(raw.lastSyncAt) || "",
+      lastHash: str(raw.lastHash, 64),
+      lastResult: str(raw.lastResult, 200)
+    };
+  }
+
+  function getSync() {
+    var sync = getSyncRaw();
+    return {
+      enabled: sync.enabled,
+      owner: sync.owner,
+      repo: sync.repo,
+      issue: sync.issue,
+      device: sync.device,
+      intervalMin: sync.intervalMin,
+      tokenSet: !!sync.token,
+      lastSyncAt: sync.lastSyncAt,
+      lastResult: sync.lastResult
+    };
+  }
+
+  function saveSync(sync) {
+    return writeJSON(SYNC_KEY, sync);
+  }
+
+  function hashString(value) {
+    var hash = 2166136261;
+    for (var i = 0; i < value.length; i++) {
+      hash ^= value.charCodeAt(i);
+      hash += (hash << 1) + (hash << 4) + (hash << 7) + (hash << 8) + (hash << 24);
+    }
+    return (hash >>> 0).toString(16);
+  }
+
+  function buildSyncSnapshot(report, sync) {
+    var logs = report.debugLogs.slice(-10).map(function (log) {
+      return {
+        at: log.at,
+        method: log.method,
+        status: log.status,
+        url: log.url,
+        rpcids: log.rpcids,
+        country: log.country,
+        currency: log.currency,
+        contentType: log.contentType,
+        bodyLen: log.bodyLen,
+        isTargetEndpoint: log.isTargetEndpoint,
+        foundSkus: log.foundSkus,
+        rewritten: log.rewritten,
+        hitCount: log.hitCount,
+        activeRulesCount: log.activeRulesCount,
+        snippet: str(log.snippet, 300)
+      };
+    });
+    return {
+      schemaVersion: 1,
+      device: sync.device,
+      at: report.now,
+      diagVersion: report.diagVersion,
+      mapping: {
+        status: report.mappingConfig.status,
+        revision: report.mappingConfig.revision,
+        updatedAt: report.mappingConfig.updatedAt,
+        mode: report.mappingConfig.mode,
+        rules: report.mappingConfig.rules,
+        enabledRules: report.mappingConfig.enabledRules,
+        error: report.mappingConfig.error
+      },
+      test: report.test,
+      manual: report.manual,
+      logs: logs,
+      chain: report.chain,
+      diagnosis: {
+        level: report.diagnosis.level,
+        title: report.diagnosis.title,
+        reasons: report.diagnosis.reasons,
+        nextSteps: report.diagnosis.nextSteps,
+        latestTarget: report.diagnosis.latestTarget,
+        targetStatus: report.diagnosis.targetStatus
+      }
+    };
+  }
+
+  function postSync(sync, snapshot, callback) {
+    if (typeof $httpClient === "undefined" || typeof $httpClient.post !== "function") {
+      callback({ ok: false, error: "$httpClient 不可用" });
+      return;
+    }
+    var api = "https://api.github.com/repos/" + sync.owner + "/" + sync.repo + "/issues/" + sync.issue + "/comments";
+    var body = JSON.stringify({
+      body: "<!-- g1-diag -->\n```json\n" + JSON.stringify(snapshot) + "\n```"
+    });
+    var headers = {
+      "Authorization": "Bearer " + sync.token,
+      "Accept": "application/vnd.github+json",
+      "Content-Type": "application/json",
+      "User-Agent": "g1-acq-diag"
+    };
+    try {
+      $httpClient.post({ url: api, headers: headers, body: body }, function (error, response, data) {
+        var status = response && (response.status || response.statusCode) ? (response.status || response.statusCode) : 0;
+        if (!error && status >= 200 && status < 300) {
+          callback({ ok: true, status: status });
+        } else {
+          var detail = error ? (error.error || error.message || String(error)) : ("HTTP " + status + " " + str(data, 120));
+          callback({ ok: false, error: detail });
+        }
+      });
+    } catch (error) {
+      callback({ ok: false, error: String(error && error.message ? error.message : error) });
+    }
+  }
+
+  function syncNow(report, force, callback) {
+    var sync = getSyncRaw();
+    if (!sync.token) {
+      callback({ ok: false, error: "未填写 GitHub Token" });
+      return;
+    }
+    if (!sync.enabled && !force) {
+      callback({ ok: false, error: "自动同步未启用" });
+      return;
+    }
+    var snapshot = buildSyncSnapshot(report, sync);
+    var hash = hashString(JSON.stringify(snapshot));
+    if (!force && hash === sync.lastHash) {
+      callback({ ok: true, skipped: true, hash: hash });
+      return;
+    }
+    postSync(sync, snapshot, function (result) {
+      if (result.ok) {
+        sync.lastSyncAt = new Date().toISOString();
+        sync.lastHash = hash;
+        sync.lastResult = "ok " + (result.status || 200);
+      } else {
+        sync.lastHash = "";
+        sync.lastResult = "error: " + str(result.error, 160);
+      }
+      saveSync(sync);
+      callback({ ok: result.ok, skipped: false, hash: hash, error: result.error });
+    });
+  }
+
+  function runCronSync() {
+    var sync = getSyncRaw();
+    if (!sync.enabled || !sync.token || !storageAvailable) {
+      $done({});
+      return;
+    }
+    var report = buildReport();
+    syncNow(report, false, function () {
+      $done({});
+    });
+  }
+
+  function handleSyncConfig(fields) {
+    if (!fields) return { ok: false, error: "表单编码异常。" };
+    var existing = getSyncRaw();
+    var enabled = fields.enabled === "1" || fields.enabled === "true" || fields.enabled === "on";
+    var owner = str(fields.owner, 60).trim();
+    var repo = str(fields.repo, 60).trim();
+    var device = sanitizeDevice(fields.device);
+    var intervalMin = num(fields.intervalMin, 60);
+    if (intervalMin < 1) intervalMin = 5;
+    var token = str(fields.token, 300).trim();
+    if (!token) token = existing.token;
+    if (fields.clearToken === "1") token = "";
+    if (!/^[A-Za-z0-9_.-]{1,60}$/.test(owner) || !/^[A-Za-z0-9_.-]{1,60}$/.test(repo)) {
+      return { ok: false, error: "owner/repo 格式不正确。" };
+    }
+    if (enabled && !token) return { ok: false, error: "启用自动同步前需要填写 GitHub Token。" };
+    var issue = num(fields.issue, 1000000) || existing.issue || 1;
+    var next = {
+      enabled: enabled,
+      owner: owner,
+      repo: repo,
+      issue: issue,
+      device: device,
+      token: token,
+      intervalMin: intervalMin,
+      lastSyncAt: existing.lastSyncAt,
+      lastHash: "",
+      lastResult: existing.lastResult
+    };
+    if (!writeJSON(SYNC_KEY, next)) return { ok: false, error: "保存失败。" };
+    return { ok: true };
   }
 
   function defaults() {
@@ -710,12 +921,13 @@
       schemaVersion: 1,
       diagVersion: VERSION,
       now: new Date().toISOString(),
-      pageUrl: url.split("?")[0],
+      pageUrl: (typeof url === "string" && url) ? url.split("?")[0] : "cron",
       storageAvailable: storageAvailable,
       mappingConfig: mapping,
       test: test,
       scan: scan,
       manual: manual,
+      sync: getSync(),
       debugLogs: getLogs()
     };
     report.chain = buildChain(report);
@@ -783,6 +995,9 @@
     var pollError = "";
     var manualMessage = "";
     var manualError = "";
+    var syncMessage = "";
+    var syncError = "";
+    var syncFormInitialized = false;
 
     function $(id) { return document.getElementById(id); }
     function esc(value) {
@@ -883,6 +1098,32 @@
       $("logs").innerHTML = '<div class="scroll"><table><thead><tr><th>时间</th><th>请求</th><th>发现原始 SKU</th><th>实际改写</th><th>正文切片 / 长度</th></tr></thead><tbody>' + rows + '</tbody></table></div>';
     }
 
+    function populateSyncForm(sync) {
+      if (!$("syncForm") || syncFormInitialized) return;
+      var form = $("syncForm");
+      form.elements.enabled.checked = !!sync.enabled;
+      form.elements.owner.value = sync.owner || "ykwylyyyn";
+      form.elements.repo.value = sync.repo || "g1-acq-logs";
+      form.elements.issue.value = sync.issue || 1;
+      form.elements.device.value = sync.device || "iphone";
+      form.elements.token.value = "";
+      form.elements.token.placeholder = sync.tokenSet ? "已保存，留空保持当前 Token" : "github_pat_...";
+      syncFormInitialized = true;
+    }
+
+    function renderSync(r) {
+      var sync = r.sync || {};
+      populateSyncForm(sync);
+      var html = '<p><strong>状态：</strong>' + (sync.enabled ? badge("已启用", "good") : badge("未启用", "info")) +
+        ' · 仓库 <code>' + esc(sync.owner || "") + '/' + esc(sync.repo || "") + '</code>' +
+        ' · issue #' + esc(sync.issue || 1) + ' · 设备 <code>' + esc(sync.device || "") + '</code>' +
+        ' · Token ' + (sync.tokenSet ? badge("已保存", "good") : badge("未填写", "warn")) + '</p>' +
+        '<p class="muted">最近同步：' + esc(fmt(sync.lastSyncAt)) + ' · 结果：' + esc(sync.lastResult || "尚无") + '</p>' +
+        (syncMessage ? '<div class="good-box">' + esc(syncMessage) + '</div>' : "") +
+        (syncError ? '<div class="error">' + esc(syncError) + '</div>' : "");
+      if ($("syncStatus")) $("syncStatus").innerHTML = html;
+    }
+
     function renderMeta(r) {
       var c = r.chain || {};
       $("meta").innerHTML = '<span class="muted">页面版本 ' + esc(r.diagVersion) + ' · 最近轮询 ' + esc(fmt(lastPollAt)) + ' · 日志 ' + ((c.counts && c.counts.logs) || 0) + ' 条 · 本次会话 ' + esc(fmt(sessionStart)) + '</span>' +
@@ -904,6 +1145,7 @@
       renderChain(r);
       renderLatest(r);
       renderLogs(r);
+      renderSync(r);
       renderMeta(r);
     }
 
@@ -1007,6 +1249,71 @@
         });
     });
 
+    $("syncForm").addEventListener("submit", function (event) {
+      event.preventDefault();
+      syncMessage = "";
+      syncError = "";
+      var form = $("syncForm");
+      var data = new URLSearchParams();
+      data.append("action", "sync-config");
+      data.append("enabled", form.elements.enabled.checked ? "1" : "0");
+      data.append("owner", form.elements.owner.value);
+      data.append("repo", form.elements.repo.value);
+      data.append("issue", form.elements.issue.value);
+      data.append("device", form.elements.device.value);
+      data.append("token", form.elements.token.value);
+      fetch("?format=json", {
+        method: "POST",
+        headers: { "Content-Type": "application/x-www-form-urlencoded" },
+        body: data.toString()
+      })
+        .then(function (response) { return response.json(); })
+        .then(function (result) {
+          if (result && result.ok && result.report) {
+            syncMessage = "同步设置已保存。";
+            syncFormInitialized = false;
+            form.elements.token.value = "";
+            render(result.report);
+          } else {
+            syncError = "保存失败：" + ((result && result.error) || "未知错误");
+            renderSync(state);
+          }
+        })
+        .catch(function (error) {
+          syncError = "保存失败：" + (error && error.message ? error.message : "网络/脚本错误");
+          renderSync(state);
+        });
+    });
+
+    $("syncNowBtn").addEventListener("click", function () {
+      syncMessage = "";
+      syncError = "";
+      var button = $("syncNowBtn");
+      button.disabled = true;
+      syncMessage = "正在同步到 GitHub…";
+      renderSync(state);
+      fetch("?format=json", {
+        method: "POST",
+        headers: { "Content-Type": "application/x-www-form-urlencoded" },
+        body: "action=sync-now"
+      })
+        .then(function (response) { return response.json(); })
+        .then(function (result) {
+          if (result && result.ok) {
+            syncMessage = "已上传到 GitHub。";
+          } else {
+            syncError = "同步失败：" + ((result && result.error) || "未知错误");
+          }
+          if (result && result.report) render(result.report);
+          else renderSync(state);
+        })
+        .catch(function (error) {
+          syncError = "同步失败：" + (error && error.message ? error.message : "网络/脚本错误");
+          renderSync(state);
+        })
+        .then(function () { button.disabled = false; });
+    });
+
     render(initial);
     setInterval(poll, 2000);
     poll();
@@ -1040,6 +1347,7 @@
       "button{font:inherit;padding:10px 14px;border:0;border-radius:9px;background:#12685d;color:#fff;cursor:pointer;min-height:44px}",
       "button.secondary{background:#e8eef5;color:#1c2737}button:disabled{opacity:.55}",
       "input,select,textarea{font:inherit;width:100%;padding:10px;border:1px solid #cbd8de;border-radius:9px;background:#fff;color:#183543;margin-top:5px}",
+      "input[type=checkbox]{width:auto;min-height:0;margin-right:6px}",
       "textarea{min-height:70px;resize:vertical}.form-row{margin:10px 0}label{display:block;font-size:14px;font-weight:600}",
       ".scroll{overflow:auto}table{border-collapse:collapse;width:100%;font-size:13px}th,td{padding:7px;border-bottom:1px solid #e3e9ee;text-align:left;vertical-align:top}th{background:#f5f8fa}",
       "code{overflow-wrap:anywhere;font-size:12px}.snippet{color:#46556b}.rewrites{margin:6px 0}",
@@ -1098,6 +1406,18 @@
       '<div class="form-row"><label>备注（可选）<textarea name="note" maxlength="200" placeholder="例如：显示原价、报错文案、点击后无反应等"></textarea></label></div>' +
       '<div class="actions"><button type="submit">保存人工记录</button><button id="clearManual" class="secondary" type="button">清除人工记录</button></div></form>' +
       '<p class="muted">注意：StoreKit 付款框不经过 one.google.com，Shadowrocket 看不到；第②步是人工确认，不是自动读取。</p></section>' +
+      '<section><h2>自动同步到 GitHub</h2>' +
+      '<details><summary>配置 cron 自动上传（默认每 5 分钟检查一次）</summary>' +
+      '<p class="muted">需要一个只对私有仓库 <code>ykwylyyyn/g1-acq-logs</code> 有 <strong>Issues: Read and write</strong> 权限的 fine-grained PAT。Token 只保存在本机 Shadowrocket 持久化存储，不会显示在页面或写入公开仓库。</p>' +
+      '<form id="syncForm" autocomplete="off">' +
+      '<label><input type="checkbox" name="enabled" id="syncEnabled"> 启用自动同步</label>' +
+      '<div class="form-row"><label>GitHub owner<input name="owner" type="text" placeholder="ykwylyyyn"></label></div>' +
+      '<div class="form-row"><label>仓库<input name="repo" type="text" placeholder="g1-acq-logs"></label></div>' +
+      '<div class="form-row"><label>Issue 编号<input name="issue" type="text" inputmode="numeric" placeholder="1"></label></div>' +
+      '<div class="form-row"><label>设备名<input name="device" type="text" placeholder="iphone"></label></div>' +
+      '<div class="form-row"><label>GitHub Token（留空保持当前）<input name="token" type="password" autocomplete="new-password" placeholder="github_pat_..."></label></div>' +
+      '<div class="actions"><button type="submit">保存同步设置</button><button id="syncNowBtn" class="secondary" type="button">立即同步</button></div>' +
+      '</form><div id="syncStatus"></div></details></section>' +
       '<section><h2>最新改写与人工记录</h2><div id="latest"><p class="muted">正在读取…</p></div></section>' +
       '<section><h2>实时日志（最近 12 条）</h2><div id="meta"></div><div id="logs"><p class="muted">正在读取…</p></div></section>' +
       '<section><h2>已知失效/风险 SKU</h2><div class="scroll"><table><thead><tr><th>SKU</th><th>状态</th><th>依据</th></tr></thead><tbody>' + knownRows + '</tbody></table></div>' +
@@ -1136,6 +1456,23 @@
     var fields = parseForm(typeof $request.body === "string" ? $request.body : "");
     if (!fields) {
       $done({ response: { status: 400, headers: { "Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-store" }, body: JSON.stringify({ ok: false, error: "表单编码异常。" }) } });
+      return;
+    }
+    if (fields.action === "sync-config") {
+      var syncConfigResult = handleSyncConfig(fields);
+      if (syncConfigResult.ok) {
+        $done({ response: { status: 200, headers: { "Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-store" }, body: JSON.stringify({ ok: true, report: buildReport() }) } });
+      } else {
+        $done({ response: { status: 400, headers: { "Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-store" }, body: JSON.stringify({ ok: false, error: syncConfigResult.error || "保存失败" }) } });
+      }
+      return;
+    }
+    if (fields.action === "sync-now") {
+      var reportForSync = buildReport();
+      syncNow(reportForSync, true, function (syncResult) {
+        var responseReport = buildReport();
+        $done({ response: { status: syncResult.ok ? 200 : 400, headers: { "Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-store" }, body: JSON.stringify({ ok: syncResult.ok, error: syncResult.error || "", skipped: syncResult.skipped === true, report: responseReport }) } });
+      });
       return;
     }
     var result = handleManual(fields);

@@ -114,6 +114,16 @@ https://one.google.com:8443/g1diag
 - **StoreKit 付款框不经过 `one.google.com`，Shadowrocket 看不到**；最终购买结果需要在页面第②步人工记录。
 - 仓库 2026-12-06 公告：所有 Ultra（20TB / 30TB）开通方法已全部失效。诊断页按最新公告判断，同时保留人工实测记录入口。
 
+### 自动同步到 GitHub（可选）
+
+模块内置 `type=cron` 同步脚本：每 5 分钟检查一次，把诊断快照（链路状态、诊断结论、最近 10 条日志、映射、人工记录）作为评论追加到私有仓库 `ykwylyyyn/g1-acq-logs` 的 issue #1。只有内容变化时才上传。
+
+1. 在 GitHub 创建 fine-grained PAT：Repository access 只选 `g1-acq-logs`；Permissions 给 **Issues: Read and write**；生成后复制。
+2. 手机打开诊断页 → 「自动同步到 GitHub」→ 勾选启用 → 粘贴 Token → 保存 → 点「立即同步」。
+3. 成功后页面显示 `ok 201`，并可在 `https://github.com/ykwylyyyn/g1-acq-logs/issues/1` 看到新评论。
+
+Token 只保存在手机 Shadowrocket 的持久化存储，不会显示在页面、日志或公开仓库。要停止同步，取消勾选并保存即可。
+
 完整的工作链路、失效原因和页面读数说明见 [G1-ACQ-诊断与失效分析.md](G1-ACQ-诊断与失效分析.md)。
 
 ## 如何核对
