@@ -1,0 +1,12 @@
+#!name=G1 ACQ Diag
+#!desc=Real-time diagnostic page for g1-acq-plus rewrite chain
+#!system=ios
+
+[General]
+force-http-engine-hosts = %APPEND% 192.0.2.123:0
+
+[Rule]
+IP-CIDR,192.0.2.123/32,DIRECT,no-resolve
+
+[Script]
+g1-acq-diag = type=http-request,pattern=^http://192\.0\.2\.123(?::80)?/g1diag/?(?:\?.*)?$,requires-body=1,max-size=0,script-path=https://raw.githubusercontent.com/ykwylyyyn/g1-check/main/g1-acq-diag.js

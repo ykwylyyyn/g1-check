@@ -50,6 +50,37 @@ https://raw.githubusercontent.com/ykwylyyyn/g1-check/main/test.module
 https://raw.githubusercontent.com/ykwylyyyn/g1-check/main/selftest.module
 ```
 
+## G1 ACQ Plus 诊断（可选，实时验证）
+
+如果你在使用 [Dgkncn/g1-acq-plus](https://github.com/Dgkncn/g1-acq-plus) 的 iOS 模块，可以再加一个诊断模块，在手机上看清楚整条改写链路卡在哪一步、为什么失效。
+
+```text
+https://raw.githubusercontent.com/ykwylyyyn/g1-check/main/g1-acq-diag.sgmodule
+```
+
+若模块里的 Raw 脚本地址访问失败，可在模块文本里把 `script-path` 换成：
+
+```text
+https://cdn.jsdelivr.net/gh/ykwylyyyn/g1-check@main/g1-acq-diag.js
+```
+
+启用 **G1 ACQ Diag** 后，Safari 打开：
+
+```text
+http://192.0.2.123/g1diag
+```
+
+页面读取本机 g1-acq-plus 的映射、日志和测试记录，实时显示：是否抓到 `one.google.com` 响应、是否命中方案页端点、响应里有没有源 SKU、映射是否真的替换成功、目标 SKU 的已知状态；还可以发起一次链路探测，并记录 App Store 付款框的实际结果（显示目标价、原价、交易未完成、无弹窗等）。
+
+注意：
+
+- 诊断页按 g1-acq-plus `v9.7.0` 的持久化键（`g1.sku.mappings.v1`、`g1.debug.logs.v1`、`g1.pro.annual.test.v1`、`g1.sku.scan.v1`）读取；旧版脚本如果没写这些键，页面会显示没有日志。
+- 诊断页本身走 HTTP，不需要 MITM；但 g1-acq 的日志需要 g1-acq-plus 模块、HTTPS 解密和已信任的证书正常。
+- **StoreKit 付款框不经过 `one.google.com`，Shadowrocket 看不到**；最终购买结果需要在页面第②步人工记录。
+- 仓库 2026-12-06 公告：所有 Ultra（20TB / 30TB）开通方法已全部失效。诊断页按最新公告判断，同时保留人工实测记录入口。
+
+完整的工作链路、失效原因和页面读数说明见 [G1-ACQ-诊断与失效分析.md](G1-ACQ-诊断与失效分析.md)。
+
 ## 如何核对
 
 - 选择已有的 G1 JSON 报告（可跳过，最大 2 MiB）。只显示最近一次网页改写的状态、时间和次数。
@@ -62,6 +93,7 @@ https://raw.githubusercontent.com/ykwylyyyn/g1-check/main/selftest.module
 
 - [v2.module](v2.module) 只为 `192.0.2.123/32` 添加直连规则，映射仅匹配核对页。页面源码已内嵌在模块中（base64），打开核对页不再联网，也不依赖 GitHub Raw 的访问。选择的报告仅在页面内处理。
 - [g1.module](g1.module) 与 [G1-Check.sgmodule](G1-Check.sgmodule) 是保留的内嵌页面版本，也已补充相同的规则段。旧版二维码指向 g1.module。
+- [g1-acq-diag.js](g1-acq-diag.js) 只在点击「发起链路探测」或你手动打开方案页时访问 `one.google.com`；其余时间只读取本机持久化记录，不向外部上传数据。
 - 模块不改写 Apple 或 Google 流量。请勿在公开的 Issue 中附上原始报告、账号或收据。
 
 页面逻辑通过 90 种状态组合的模拟测试。未在 iPhone 真机验证 Shadowrocket 导入与 Safari 显示。
