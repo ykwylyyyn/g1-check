@@ -77,6 +77,10 @@ assert.strictEqual(report.diagnosis.level, "error");
 assert.ok(report.diagnosis.title.includes("还没有捕获"));
 assert.strictEqual(report.chain.g1acq, false);
 
+// 2b. HTTPS:8443 fallback endpoint
+report = json({}, "https://one.google.com:8443/g1diag?format=json").report;
+assert.ok(report.diagnosis.title.includes("还没有捕获"));
+
 // 3. Rewrite hit with dead Ultra target
 report = json({ "g1.debug.logs.v1": JSON.stringify([log()]) }, PAGE + "?format=json").report;
 assert.strictEqual(report.diagnosis.level, "error");

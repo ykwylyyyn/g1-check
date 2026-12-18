@@ -70,6 +70,18 @@ https://cdn.jsdelivr.net/gh/ykwylyyyn/g1-check@main/g1-acq-diag.js
 http://192.0.2.123/g1diag
 ```
 
+如果这个 HTTP 页面白屏（部分 Shadowrocket 版本对纯 HTTP 的 `http-request` 响应支持不稳定），改用同一模块的 HTTPS 入口（需要 g1-acq-plus 的 HTTPS 解密和证书已开启）：
+
+```text
+https://one.google.com:8443/g1diag
+```
+
+白屏时按这个顺序判断：
+
+- 打开 `http://192.0.2.123/g1diag?format=json`（或 HTTPS 入口的 `?format=json`）。能看到 JSON 说明脚本已生效，问题在 HTML 页面渲染；也是白屏说明脚本没有被调用。
+- 打开 `https://one.google.com/g1-sku-report`。如果它也是白屏，先修 g1-acq-plus 的模块/HTTPS 解密/证书/全局路由，而不是诊断页。
+- 确认 **G1 ACQ Diag** 已启用、全局路由为「配置」、VPN 已连接；如果 Safari 把 `http://` 自动升级成了 `https://`，直接改用上面的 `:8443` 入口。
+
 页面读取本机 g1-acq-plus 的映射、日志和测试记录，实时显示：是否抓到 `one.google.com` 响应、是否命中方案页端点、响应里有没有源 SKU、映射是否真的替换成功、目标 SKU 的已知状态；还可以发起一次链路探测，并记录 App Store 付款框的实际结果（显示目标价、原价、交易未完成、无弹窗等）。
 
 注意：

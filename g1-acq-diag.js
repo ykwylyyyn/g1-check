@@ -25,7 +25,7 @@
   var MAX_SKUS = 300;
 
   var url = typeof $request === "object" && $request ? String($request.url || "") : "";
-  if (!/^http:\/\/192\.0\.2\.123(?::80)?\/g1diag\/?(?:\?.*)?$/.test(url)) {
+  if (!/^(?:http:\/\/192\.0\.2\.123(?::80)?|https:\/\/one\.google\.com:8443)\/g1diag\/?(?:\?.*)?$/.test(url)) {
     $done({});
     return;
   }
@@ -710,7 +710,7 @@
       schemaVersion: 1,
       diagVersion: VERSION,
       now: new Date().toISOString(),
-      pageUrl: "http://192.0.2.123/g1diag",
+      pageUrl: url.split("?")[0],
       storageAvailable: storageAvailable,
       mappingConfig: mapping,
       test: test,
