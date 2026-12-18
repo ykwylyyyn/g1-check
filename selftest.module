@@ -1,0 +1,9 @@
+#!name=G1 Selftest
+#!desc=Map Local self-test with inline text
+#!system=ios
+
+[Rule]
+IP-CIDR,192.0.2.123/32,DIRECT,no-resolve
+
+[Map Local]
+^http://192\.0\.2\.123(?::80)?/g1/?$ data-type=text data="G1 SELFTEST OK" header="Content-Type:text/plain" status-code=200
