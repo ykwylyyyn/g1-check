@@ -170,7 +170,7 @@
     var raw = readJSON(MANUAL_KEY);
     if (!raw || typeof raw !== "object" || Array.isArray(raw)) return null;
     var result = str(raw.result, 32);
-    var allowed = ["price_ok", "full_price", "not_completed", "no_sheet", "no_change", "other"];
+    var allowed = ["price_ok", "full_price", "not_completed", "unable", "no_sheet", "no_change", "other"];
     if (allowed.indexOf(result) === -1) return null;
     return {
       schemaVersion: 1,
@@ -389,6 +389,10 @@
     };
     if (!writeJSON(SYNC_KEY, next)) return { ok: false, error: "保存失败。" };
     return { ok: true };
+  }
+
+  function isPurchaseErrorNote(value) {
+    return /Unable to Complete Purchase|Try again later|contact the developer|购买交易未完成|无法完成购买/i.test(str(value, 300));
   }
 
   function defaults() {
@@ -860,14 +864,21 @@
             reasons.push("本机人工记录（" + manualTarget + "）：App Store 付款框显示目标价（" + (manual.price || "未填价格") + "）。仍需核对 Google One 实际到账与续费金额。");
           }
         } else if (manual.result === "full_price") {
-          level = "warn";
-          title = "改写已命中，但付款框显示原价/非预期价";
-          reasons.push("本机人工记录：付款框显示原价或非预期价（" + (manual.price || "未填价格") + "）。商品存在，但优惠属性未对当前账号/地区生效，通常是促销结束或资格不符。");
-          next.push("不要按原价确认；换用其他目标或等待促销恢复。");
-        } else if (manual.result === "not_completed") {
+          if (isPurchaseErrorNote(manual.note)) {
+            level = "error";
+            title = "改写已命中，但 App Store 无法完成购买";
+            reasons.push("本机人工记录：付款框显示 " + (manual.price || "未填价格") + "，随后报「" + str(manual.note, 180) + "」。商品能显示价格但 Apple 拒绝完成交易，通常是目标 SKU 已下架/当前店面不可购、账号风控或付款方式问题。");
+            next.push("不要重复点击；确认 Apple ID 地区/付款方式，并等待新的存活 SKU。");
+          } else {
+            level = "warn";
+            title = "改写已命中，但付款框显示原价/非预期价";
+            reasons.push("本机人工记录：付款框显示原价或非预期价（" + (manual.price || "未填价格") + "）。商品存在，但优惠属性未对当前账号/地区生效，通常是促销结束或资格不符。");
+            next.push("不要按原价确认；换用其他目标或等待促销恢复。");
+          }
+        } else if (manual.result === "not_completed" || manual.result === "unable") {
           level = "error";
           title = "改写已命中，但 App Store 拒绝目标 SKU";
-          reasons.push("本机人工记录：点击后报「购买交易未完成，请尝试重新选择方案」（" + (manual.price || "未填价格") + "）。目标商品在当前 Apple Store 店面不可购、已下架，或账号被风控。");
+          reasons.push("本机人工记录：点击后报「" + (str(manual.note, 180) || "购买交易未完成，请尝试重新选择方案") + "」（" + (manual.price || "未填价格") + "）。目标商品在当前 Apple Store 店面不可购、已下架，或账号被风控。");
           next.push("不要重复点击；记录目标 SKU 与时间，等待维护者提供新的存活 SKU。");
         } else if (manual.result === "no_sheet") {
           level = "warn";
@@ -880,9 +891,23 @@
           reasons.push("本机人工记录：页面没有变化或找不到对应方案。可能是改写未真正进入 App、App 缓存，或当前页面没有该方案。");
           next.push("重新打开方案页；确认 App 使用的是 Google One / Google App，而不是网页缓存。");
         } else {
-          level = "warn";
-          title = "改写已命中，人工记录为其他";
-          reasons.push("本机人工记录（其他）：" + (manual.note || "无备注") + "。");
+          if (isPurchaseErrorNote(manual.note)) {
+            level = "error";
+            title = "改写已命中，但 App Store 无法完成购买";
+            reasons.push("本机人工记录（其他）：" + (manual.note || "无备注") + "。");
+            next.push("不要重复点击；确认 Apple ID 地区/付款方式，并等待新的存活 SKU。");
+          } else {
+            level = "warn";
+            title = "改写已命中，人工记录为其他";
+            reasons.push("本机人工记录（其他）：" + (manual.note || "无备注") + "。");
+          }
+        }
+        if (/8999\.99|8,999\.99/.test(manual.price || "")) {
+          if (/20tb/i.test(manualTarget)) {
+            reasons.push("人工记录的目标是 20TB，但 8999.99 更像 30TB 原价（₺8,999.99）；可能选错了目标，或点击的是 30TB 方案。");
+          } else if (/30tb/i.test(manualTarget)) {
+            reasons.push("8999.99 是 30TB 原价（₺8,999.99），不是旧价 ₺2,949.99；说明旧价线未生效或已失效。");
+          }
         }
       }
     } else {
@@ -945,7 +970,7 @@
       return { ok: true };
     }
     var result = str(fields.result, 32);
-    var allowed = ["price_ok", "full_price", "not_completed", "no_sheet", "no_change", "other"];
+    var allowed = ["price_ok", "full_price", "not_completed", "unable", "no_sheet", "no_change", "other"];
     if (allowed.indexOf(result) === -1) return { ok: false, error: "请选择 App Store 付款框的实际结果。" };
     if (!storageAvailable) return { ok: false, error: "本地存储不可用。" };
     var report = buildReport();
@@ -1062,12 +1087,11 @@
       if (select) {
         var previous = select.value;
         var targets = l.targets || [];
-        select.innerHTML = targets.length ? targets.map(function (item) {
+        select.innerHTML = '<option value="">请选择你点击的方案</option>' + (targets.length ? targets.map(function (item) {
           return '<option value="' + esc(item.sku) + '">' + esc(item.sku) + ' — ' + esc(item.status.label) + '</option>';
-        }).join("") : '<option value="">尚无命中目标</option>';
+        }).join("") : '');
         var keep = targets.some(function (item) { return item.sku === previous; });
-        if (keep) select.value = previous;
-        else if (l.target) select.value = l.target;
+        select.value = keep ? previous : "";
       }
       html += '<p class="muted">最近改写时间：' + esc(fmt(l.rewriteAt)) + ' · 最近日志时间：' + esc(fmt(l.at)) + ' · 地区/币种：' + esc(l.rewriteCountry || "?") + ' / ' + esc(l.rewriteCurrency || "?") + '</p>';
       if (r.manual && r.manual.result) {
@@ -1400,7 +1424,7 @@
       '<form id="manualForm"><h3>② 记录 App Store 付款框结果</h3><p class="muted">打开 Google One / Google App → 方案页 → 点击目标方案，观察 Apple 付款框后回来填写。主目标：<code id="manualTarget">见上方</code></p>' +
       '<div class="form-row"><label>你点击的方案对应目标 SKU<select name="target" id="manualTargetSelect" required><option value="">尚无命中目标</option></select></label></div>' +
       '<div class="form-row"><label>付款框/点击结果<select name="result" required>' +
-      '<option value="">请选择</option><option value="price_ok">弹出付款框，显示目标优惠价</option><option value="full_price">弹出付款框，但显示原价/非预期价</option><option value="not_completed">提示「购买交易未完成，请尝试重新选择方案」</option><option value="no_sheet">点击后没有弹出付款框</option><option value="no_change">页面没有变化/找不到对应方案</option><option value="other">其他（见备注）</option>' +
+      '<option value="">请选择</option><option value="price_ok">弹出付款框，显示目标优惠价</option><option value="full_price">弹出付款框，但显示原价/非预期价</option><option value="not_completed">提示「购买交易未完成，请尝试重新选择方案」</option><option value="unable">提示 Unable to Complete Purchase / 无法完成购买</option><option value="no_sheet">点击后没有弹出付款框</option><option value="no_change">页面没有变化/找不到对应方案</option><option value="other">其他（见备注）</option>' +
       '</select></label></div>' +
       '<div class="form-row"><label>付款框显示的价格（可选）<input name="price" type="text" inputmode="decimal" placeholder="例如 ₺2,949.99 或 US$19.99/月"></label></div>' +
       '<div class="form-row"><label>备注（可选）<textarea name="note" maxlength="200" placeholder="例如：显示原价、报错文案、点击后无反应等"></textarea></label></div>' +

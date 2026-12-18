@@ -127,6 +127,17 @@ saved = json({ "g1.debug.logs.v1": JSON.stringify([log()]) }, PAGE + "?format=js
   "action=save&result=full_price&price=US%2419.99%2Fmo");
 assert.ok(saved.report.diagnosis.title.includes("原价"));
 
+// 8b. full_price + Unable to Complete Purchase note should be treated as purchase failure
+saved = json({ "g1.debug.logs.v1": JSON.stringify([log()]) }, PAGE + "?format=json", "POST",
+  "action=save&target=g1.ios.20tb.m&result=full_price&price=8999.99&note=Unable%20to%20Complete%20Purchase%0ATry%20again%20later");
+assert.ok(saved.report.diagnosis.title.includes("无法完成购买"));
+assert.ok(saved.report.diagnosis.reasons.some((line) => line.includes("8999.99")));
+
+// 8c. explicit unable result
+saved = json({ "g1.debug.logs.v1": JSON.stringify([log()]) }, PAGE + "?format=json", "POST",
+  "action=save&target=com.google.one.30tb.m&result=unable&price=8999.99&note=Unable%20to%20Complete%20Purchase");
+assert.ok(saved.report.diagnosis.title.includes("App Store 拒绝"));
+
 // 9. Manual clear
 saved = json({ "g1.debug.logs.v1": JSON.stringify([log()]) }, PAGE + "?format=json", "POST", "action=clear");
 assert.strictEqual(saved.report.manual, null);
