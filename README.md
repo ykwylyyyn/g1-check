@@ -66,6 +66,8 @@ https://cdn.jsdelivr.net/gh/ykwylyyyn/g1-check@main/g1-acq-diag-jsdelivr.sgmodul
 
 ### 扫码安装
 
+二维码内容是 `shadowrocket://install?module=...`，用 iPhone 系统相机扫描后会直接提示「在 Shadowrocket 中打开」，确认后由 Shadowrocket 下载并安装模块。
+
 Raw 版二维码：
 
 ![G1 ACQ Diag Raw 安装二维码](install-acq-diag-raw.png)
@@ -74,7 +76,7 @@ jsDelivr 版二维码（Raw 打不开时用）：
 
 ![G1 ACQ Diag jsDelivr 安装二维码](install-acq-diag-jsdelivr.png)
 
-用 iPhone 系统相机扫描二维码后，在 Shadowrocket 中确认安装并启用 **G1 ACQ Diag**。
+如果相机没有弹出 Shadowrocket：打开 Shadowrocket 首页左上角扫码，或回到本页复制上面的模块 URL，在「配置 → 模块 → ＋」里粘贴下载。
 
 启用 **G1 ACQ Diag** 后，它提供三部分功能：
 
