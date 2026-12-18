@@ -1,7 +1,14 @@
 # G1 ACQ Plus 工作链路、失效原因与手机端实时验证
 
 分析对象：[Dgkncn/g1-acq-plus](https://github.com/Dgkncn/g1-acq-plus)（本地克隆在 `repo-acq/`，提交 `e13aaee`，README 版本 `v9.7.0`）。
-配套诊断模块：[g1-acq-diag.sgmodule](g1-acq-diag.sgmodule) + [g1-acq-diag.js](g1-acq-diag.js)，手机页面：`http://192.0.2.123/g1diag`。
+一体化模块：[g1-acq-diag.sgmodule](g1-acq-diag.sgmodule)（内置 [g1-acq-rewrite.js](g1-acq-rewrite.js)、[g1-acq-report.js](g1-acq-report.js)、[g1-acq-diag.js](g1-acq-diag.js)），手机页面：`http://192.0.2.123/g1diag` / `https://one.google.com:8443/g1diag`。只需要安装这一个模块，不需要再装 g1-acq-plus 模块。
+
+模块组成（上游脚本已按原样内置，保留署名）：
+
+- `g1-acq-rewrite.js`：来自 g1-acq-plus 的 `g1-acq.js`（v9.7.0），负责拦截 `one.google.com` 响应、替换 SKU、写映射/测试/日志/采集记录；
+- `g1-acq-report.js`：来自 g1-acq-plus 的 `g1-sku-report.js`，负责 `https://one.google.com/g1-sku-report` 管理页（模板、映射编辑、抓包日志）；
+- `g1-acq-diag.js`：本仓库新增，负责 `http://192.0.2.123/g1diag` 和 `https://one.google.com:8443/g1diag` 的链路诊断、实时轮询、链路探测、人工 StoreKit 结果记录；
+- `g1-acq-diag.sgmodule`：把上面三个脚本、MITM、UDP 443 拦截和本地规则打包成一个模块。
 
 ## 一、结论先说
 
@@ -112,7 +119,7 @@
 
 ### 6. 本地链路问题（可以用诊断页实时排除）
 
-- g1-acq-plus 模块未启用，或模块脚本未下载成功（Raw 被拦截时脚本不会加载）；
+- 本模块的改写脚本未加载（模块未启用、脚本 URL 不可达，Raw 被拦截时脚本不会加载）；
 - HTTPS 解密未开启，或 Shadowrocket 根证书未在系统「证书信任设置」中信任；
 - 全局路由不是「配置」；
 - App 缓存了旧方案页，没有彻底划掉重开；
@@ -130,7 +137,7 @@
 
 ### 安装
 
-1. 保持 g1-acq-plus 模块启用（诊断页读取它的持久化记录）。
+1. 安装并启用 **G1 ACQ Diag**（本模块已内置改写脚本、管理页脚本和诊断脚本；不需要再装 g1-acq-plus 模块）。如果之前装过旧的 **G1 ACQ Plus**，请关闭或删除，避免重复的改写/报告脚本。
 2. Shadowrocket → 配置 → 模块 → `＋`，粘贴：
 
 ```text
@@ -150,7 +157,7 @@ http://192.0.2.123/g1diag
 https://one.google.com:8443/g1diag
 ```
 
-> 诊断页本身走 HTTP，不需要 MITM；模块用 `force-http-engine-hosts` 让 `192.0.2.123` 的请求走 HTTP 引擎，由 `http-request` 脚本直接返回页面/JSON。HTTPS 入口 `one.google.com:8443` 走 MITM，由同一个脚本返回页面/JSON。g1-acq 的日志仍需要 g1-acq-plus 模块和 HTTPS 解密/证书正常。页面每 2 秒自动轮询。
+> 诊断页 HTTP 入口不需要 MITM；模块用 `force-http-engine-hosts` 让 `192.0.2.123` 的请求走 HTTP 引擎，由 `http-request` 脚本直接返回页面/JSON。HTTPS 入口 `one.google.com:8443` 走 MITM，由同一个脚本返回页面/JSON。g1-acq 的日志由本模块内置的 `g1-acq-rewrite.js` 写入，不需要外部 g1-acq-plus 模块，但仍需要 HTTPS 解密/证书正常。页面每 2 秒自动轮询。
 >
 > 如果页面白屏：先打开 `?ping=1` 看脚本是否被调用（显示 `G1 DIAG OK` 说明脚本生效；也是白屏说明脚本没被调用）；再打开 `?format=json` 看报告生成是否正常；最后打开 `https://one.google.com/g1-sku-report` 检查 g1-acq-plus 的模块/MITM/证书/全局路由是否正常。
 >
@@ -203,13 +210,13 @@ https://one.google.com:8443/g1diag
 
 在本机用 Node 模拟 Shadowrocket 脚本环境验证过：
 
-1. `g1-acq.js` 收到模拟 `https://one.google.com/ai` 响应（含 `g1.ios.30tb.ai.pro.m`、`g1.ios.20tb.m.v2`）：
+1. `g1-acq-rewrite.js`（上游 `g1-acq.js`）收到模拟 `https://one.google.com/ai` 响应（含 `g1.ios.30tb.ai.pro.m`、`g1.ios.20tb.m.v2`）：
    - 输出被替换为 `com.google.one.30tb.m`、`g1.ios.20tb.m`；
    - 写入 `g1.pro.annual.test.v1`（`status=rewritten`、`hitCount=2`）；
    - 写入 `g1.debug.logs.v1`。
 2. 模拟 `User-Agent: GSA/123` 时，30TB 目标自动切换为 `com.google.GoogleMobile.30tb.m`。
 3. 模拟非目标路径 `/foo`：不改写，但写入调试日志。
-4. `g1-sku-report.js` 读取同一份 mock 存储，正常返回管理页 HTML。
+4. `g1-acq-report.js`（上游 `g1-sku-report.js`）读取同一份 mock 存储，正常返回管理页 HTML。
 5. `g1-acq-diag.js` 覆盖了以下分支：
    - 无日志；
    - 有日志但无方案页端点；
@@ -218,11 +225,13 @@ https://one.google.com:8443/g1diag
    - 改写命中但目标为已失效 Ultra；
    - 人工记录 `not_completed` / `full_price` / `price_ok`。
 6. 页面内嵌客户端脚本通过 `node --check` 语法检查；页面每 2 秒轮询 `?format=json`，POST 保存人工记录。
+7. 独立模块集成测试：改写脚本 → 管理页脚本 → 诊断页脚本使用同一份持久化数据，诊断页能识别改写命中和失效目标。
 
 本仓库内可重复运行：
 
 ```bash
 node tests/g1-acq-diag.test.cjs
+node tests/g1-acq-standalone.test.cjs
 ```
 
 ## 七、给上游/后续维护的建议

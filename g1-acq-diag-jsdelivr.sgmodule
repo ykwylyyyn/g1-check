@@ -1,0 +1,19 @@
+#!name=G1 ACQ Diag jsDelivr
+#!desc=Standalone G1 ACQ rewrite + management + real-time diagnostic page (jsDelivr scripts)
+#!system=ios
+
+[General]
+force-http-engine-hosts = %APPEND% 192.0.2.123
+
+[Rule]
+AND,((PROTOCOL,UDP),(DEST-PORT,443)),REJECT-NO-DROP
+IP-CIDR,192.0.2.123/32,DIRECT,no-resolve
+
+[Script]
+g1-acq = type=http-response,pattern=^https://one\.google\.com/,requires-body=1,max-size=0,script-path=https://cdn.jsdelivr.net/gh/ykwylyyyn/g1-check@main/g1-acq-rewrite.js
+g1-acq-report = type=http-request,pattern=^https://one\.google\.com/g1-sku-report\/?(?:\?.*)?$,requires-body=1,max-size=0,script-path=https://cdn.jsdelivr.net/gh/ykwylyyyn/g1-check@main/g1-acq-report.js
+g1-acq-diag = type=http-request,pattern=^http://192\.0\.2\.123(?::80)?/g1diag/?(?:\?.*)?$,requires-body=1,max-size=0,script-path=https://cdn.jsdelivr.net/gh/ykwylyyyn/g1-check@main/g1-acq-diag.js
+g1-acq-diag-https = type=http-request,pattern=^https://one\.google\.com:8443/g1diag/?(?:\?.*)?$,requires-body=1,max-size=0,script-path=https://cdn.jsdelivr.net/gh/ykwylyyyn/g1-check@main/g1-acq-diag.js
+
+[MITM]
+hostname = %APPEND% one.google.com, one.google.com:8443

@@ -50,27 +50,35 @@ https://raw.githubusercontent.com/ykwylyyyn/g1-check/main/test.module
 https://raw.githubusercontent.com/ykwylyyyn/g1-check/main/selftest.module
 ```
 
-## G1 ACQ Plus 诊断（可选，实时验证）
+## G1 ACQ Plus 一体化模块（改写 + 管理页 + 实时诊断）
 
-如果你在使用 [Dgkncn/g1-acq-plus](https://github.com/Dgkncn/g1-acq-plus) 的 iOS 模块，可以再加一个诊断模块，在手机上看清楚整条改写链路卡在哪一步、为什么失效。
+这一个模块内置了 [Dgkncn/g1-acq-plus](https://github.com/Dgkncn/g1-acq-plus) `v9.7.0` 的改写脚本、管理页脚本（保留原仓库署名），并增加了实时诊断页。**只需要安装这一个模块，不需要再单独安装 G1 ACQ Plus 或 G1 Check 模块。**
 
 ```text
 https://raw.githubusercontent.com/ykwylyyyn/g1-check/main/g1-acq-diag.sgmodule
 ```
 
-若模块里的 Raw 脚本地址访问失败，可在模块文本里把 `script-path` 换成：
+若 Raw 脚本地址访问失败，改用 jsDelivr 版本（模块和脚本都走 jsDelivr）：
 
 ```text
-https://cdn.jsdelivr.net/gh/ykwylyyyn/g1-check@main/g1-acq-diag.js
+https://cdn.jsdelivr.net/gh/ykwylyyyn/g1-check@main/g1-acq-diag-jsdelivr.sgmodule
 ```
 
-启用 **G1 ACQ Diag** 后，Safari 打开：
+启用 **G1 ACQ Diag** 后，它提供三部分功能：
+
+- 改写脚本：拦截 `one.google.com` 方案页响应，按映射替换 SKU；
+- 管理页：`https://one.google.com/g1-sku-report`（映射模板、编辑、抓包日志）；
+- 诊断页：`http://192.0.2.123/g1diag` 或 HTTPS 备用 `https://one.google.com:8443/g1diag`。
+
+如果之前装过 **G1 ACQ Plus** 或旧版 **G1 ACQ Diag**，请关闭或删除旧模块，避免重复的改写脚本和报告脚本同时运行。
+
+### 打开诊断页
 
 ```text
 http://192.0.2.123/g1diag
 ```
 
-如果这个 HTTP 页面白屏（部分 Shadowrocket 版本对纯 HTTP 的 `http-request` 响应支持不稳定），改用同一模块的 HTTPS 入口（需要 g1-acq-plus 的 HTTPS 解密和证书已开启）：
+如果这个 HTTP 页面白屏（部分 Shadowrocket 版本对纯 HTTP 的 `http-request` 响应支持不稳定），改用同一模块的 HTTPS 入口（需要开启 HTTPS 解密并信任 Shadowrocket 证书）：
 
 ```text
 https://one.google.com:8443/g1diag
@@ -80,15 +88,15 @@ https://one.google.com:8443/g1diag
 
 - 打开 `http://192.0.2.123/g1diag?ping=1`（或 HTTPS 入口的 `?ping=1`）。显示 `G1 DIAG OK` 说明脚本已生效；也是白屏说明脚本没有被调用。
 - 再打开 `?format=json`。能看到 JSON 说明脚本和报告生成正常，问题在 HTML 页面渲染。
-- 打开 `https://one.google.com/g1-sku-report`。如果它也是白屏，先修 g1-acq-plus 的模块/HTTPS 解密/证书/全局路由，而不是诊断页。
+- 打开 `https://one.google.com/g1-sku-report`。如果它也是白屏，先检查模块是否启用、HTTPS 解密/证书、全局路由是否为「配置」，而不是诊断页。
 - 确认 **G1 ACQ Diag** 已启用、全局路由为「配置」、VPN 已连接；如果 Safari 把 `http://` 自动升级成了 `https://`，直接改用上面的 `:8443` 入口。
 
-页面读取本机 g1-acq-plus 的映射、日志和测试记录，实时显示：是否抓到 `one.google.com` 响应、是否命中方案页端点、响应里有没有源 SKU、映射是否真的替换成功、目标 SKU 的已知状态；还可以发起一次链路探测，并记录 App Store 付款框的实际结果（显示目标价、原价、交易未完成、无弹窗等）。
+页面读取本模块内置改写脚本的映射、日志和测试记录，实时显示：是否抓到 `one.google.com` 响应、是否命中方案页端点、响应里有没有源 SKU、映射是否真的替换成功、目标 SKU 的已知状态；还可以发起一次链路探测，并记录 App Store 付款框的实际结果（显示目标价、原价、交易未完成、无弹窗等）。
 
 注意：
 
-- 诊断页按 g1-acq-plus `v9.7.0` 的持久化键（`g1.sku.mappings.v1`、`g1.debug.logs.v1`、`g1.pro.annual.test.v1`、`g1.sku.scan.v1`）读取；旧版脚本如果没写这些键，页面会显示没有日志。
-- 诊断页本身走 HTTP，不需要 MITM；但 g1-acq 的日志需要 g1-acq-plus 模块、HTTPS 解密和已信任的证书正常。
+- 本模块自带改写/报告脚本，按 g1-acq-plus `v9.7.0` 的持久化键（`g1.sku.mappings.v1`、`g1.debug.logs.v1`、`g1.pro.annual.test.v1`、`g1.sku.scan.v1`）读写，不再依赖外部 g1-acq-plus 模块。
+- 诊断页 HTTP 入口不需要 MITM；HTTPS 入口、改写和管理页需要 HTTPS 解密和已信任的证书。
 - **StoreKit 付款框不经过 `one.google.com`，Shadowrocket 看不到**；最终购买结果需要在页面第②步人工记录。
 - 仓库 2026-12-06 公告：所有 Ultra（20TB / 30TB）开通方法已全部失效。诊断页按最新公告判断，同时保留人工实测记录入口。
 
@@ -107,6 +115,6 @@ https://one.google.com:8443/g1diag
 - [v2.module](v2.module) 只为 `192.0.2.123/32` 添加直连规则，映射仅匹配核对页。页面源码已内嵌在模块中（base64），打开核对页不再联网，也不依赖 GitHub Raw 的访问。选择的报告仅在页面内处理。
 - [g1.module](g1.module) 与 [G1-Check.sgmodule](G1-Check.sgmodule) 是保留的内嵌页面版本，也已补充相同的规则段。旧版二维码指向 g1.module。
 - [g1-acq-diag.js](g1-acq-diag.js) 只在点击「发起链路探测」或你手动打开方案页时访问 `one.google.com`；其余时间只读取本机持久化记录，不向外部上传数据。
-- 模块不改写 Apple 或 Google 流量。请勿在公开的 Issue 中附上原始报告、账号或收据。
+- G1 Check v2 模块不改写 Apple 或 Google 流量；G1 ACQ Diag 模块会按 g1-acq-plus 的规则改写 `one.google.com` 方案页响应（不改变 Apple/Google 的购买请求本身）。请勿在公开的 Issue 中附上原始报告、账号或收据。
 
 页面逻辑通过 90 种状态组合的模拟测试。未在 iPhone 真机验证 Shadowrocket 导入与 Safari 显示。

@@ -481,14 +481,14 @@
         level: "error",
         title: "还没有捕获到 g1-acq 的 one.google.com 响应",
         reasons: [
-          "g1-acq-plus 模块可能未启用，或模块里的脚本没有下载成功（Raw 被拦截时脚本不会加载）。",
+          "本模块的改写脚本可能未加载：确认 G1 ACQ Diag 模块已启用，脚本 URL 可访问（Raw 被拦截时脚本不会加载）。",
           "HTTPS 解密没有开启，或 Shadowrocket 根证书没有在系统「证书信任设置」中信任。",
           "全局路由不是「配置」；带 [Rule] 的模块通常只在配置模式下生效。",
           "还没有打开 Google One / Google App 的方案页，或打开后没有产生 one.google.com 请求。",
           "本页能打开只说明诊断脚本生效，不代表 g1-acq 的改写脚本生效。"
         ],
         nextSteps: [
-          "启用 g1-acq-plus 模块，全局路由设为「配置」。",
+          "确认 G1 ACQ Diag 模块已启用，全局路由设为「配置」。",
           "确认 HTTPS 解密已开启，并在系统设置 → 通用 → 关于本机 → 证书信任设置中信任 Shadowrocket 证书。",
           "彻底划掉 Google One / Google App 后重新打开，进入升级方案页。",
           "回到本页刷新，或等待实时日志出现。"
@@ -569,7 +569,7 @@
           "源 SKU 不在任何启用规则的 from 中，或规则被停用，或映射配置读取异常。"
         ],
         nextSteps: [
-          "打开 g1-acq-plus 管理页 https://one.google.com/g1-sku-report，确认规则已启用并保存。",
+          "打开内置管理页 https://one.google.com/g1-sku-report，确认规则已启用并保存。",
           "按最新源 SKU 添加 exact/prefix 映射，或恢复默认模板，然后重新打开方案页。",
           "如果 mappingConfig.status 不是 default/custom，先恢复默认映射。"
         ],
@@ -680,13 +680,13 @@
     }
 
     if (hasDead) {
-      next.push("g1-acq-plus 2026-12-06 公告已标记 Ultra 全部失效；不要继续重复下单，等待新的存活 SKU。");
+      next.push("g1-acq-plus 上游 2026-12-06 公告已标记 Ultra 全部失效；不要继续重复下单，等待新的存活 SKU。");
     } else if (hasPromoOff) {
       next.push("命中目标含已停促销；不要按原价确认。");
     }
     if (mapping.status === "invalid" || mapping.status === "unavailable") {
       reasons.push("当前映射配置状态为 " + mapping.status + "：" + (mapping.error || "g1-acq 会暂停改写") + "。");
-      next.push("在 g1-acq-plus 管理页点击「恢复默认映射」，再重新打开方案页。");
+      next.push("在内置管理页点击「恢复默认映射」，再重新打开方案页。");
     }
 
     return {
@@ -1082,12 +1082,12 @@
       '<meta http-equiv="Content-Security-Policy" content="default-src \'none\'; style-src \'unsafe-inline\'; script-src \'unsafe-inline\'; connect-src \'self\' https://one.google.com; img-src data:; base-uri \'none\'; form-action \'self\'; frame-ancestors \'none\'">' +
       '<link rel="icon" href="data:,"><title>G1 ACQ Plus 诊断</title><style>' + css + '</style></head><body>' +
       '<header><small>G1 ACQ / DIAG · ' + escapeHtml(VERSION) + '</small><h1>G1 ACQ Plus 诊断与实时验证</h1>' +
-      '<p class="muted">读取本机 g1-acq-plus 的映射、日志与测试记录；在手机上查看工作链路、判断失败原因，并实时验证改写是否命中。</p></header>' +
+      '<p class="muted">读取本模块内置改写脚本的映射、日志与测试记录；在手机上查看工作链路、判断失败原因，并实时验证改写是否命中。</p></header>' +
       '<div class="notice"><strong>2026-12-06 仓库公告：所有 Ultra（20TB / 30TB）开通方法已全部失效。</strong><br>本页会优先按这个结论判断；如果你的实测付款框仍显示目标价，请以付款框和 Google One 实际到账为准，并谨慎确认续费。</div>' +
       '<section><h2>实时结论</h2><div id="summary"><p class="muted">正在读取…</p></div></section>' +
       '<section><h2>工作链路检查</h2><div id="chain"><p class="muted">正在读取…</p></div></section>' +
       '<section><h2>实时验证</h2>' +
-      '<div class="actions"><button id="probeBtn" type="button">① 发起链路探测</button><button id="refreshBtn" class="secondary" type="button">刷新</button><a href="https://one.google.com/ai?utm_source=g1&utm_medium=ios&utm_campaign=G1_DIAG_PROBE&g1_landing_page=75&hl=zh_CN" target="_blank" rel="noopener">打开 Google One 方案页 →</a><a href="https://apps.apple.com/account/subscriptions" target="_blank" rel="noopener">App Store 订阅管理 →</a><a href="https://one.google.com/g1-sku-report" target="_blank" rel="noopener">g1-acq 管理页 →</a><a href="?format=txt">导出诊断 TXT</a><a href="?format=json">导出 JSON</a></div>' +
+      '<div class="actions"><button id="probeBtn" type="button">① 发起链路探测</button><button id="refreshBtn" class="secondary" type="button">刷新</button><a href="https://one.google.com/ai?utm_source=g1&utm_medium=ios&utm_campaign=G1_DIAG_PROBE&g1_landing_page=75&hl=zh_CN" target="_blank" rel="noopener">打开 Google One 方案页 →</a><a href="https://apps.apple.com/account/subscriptions" target="_blank" rel="noopener">App Store 订阅管理 →</a><a href="https://one.google.com/g1-sku-report" target="_blank" rel="noopener">管理页 →</a><a href="?format=txt">导出诊断 TXT</a><a href="?format=json">导出 JSON</a></div>' +
       '<p id="probeMsg" class="probe-status">点①会向 one.google.com/ai 发一次请求；若 g1-acq 脚本和 MITM 正常，几秒内日志里会出现新的 /ai 记录。它只验证抓包/改写链路，不会发起购买。</p>' +
       '<form id="manualForm"><h3>② 记录 App Store 付款框结果</h3><p class="muted">打开 Google One / Google App → 方案页 → 点击目标方案，观察 Apple 付款框后回来填写。主目标：<code id="manualTarget">见上方</code></p>' +
       '<div class="form-row"><label>你点击的方案对应目标 SKU<select name="target" id="manualTargetSelect" required><option value="">尚无命中目标</option></select></label></div>' +
