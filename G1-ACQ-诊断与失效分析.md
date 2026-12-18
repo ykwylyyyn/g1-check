@@ -224,6 +224,17 @@ https://one.google.com:8443/g1diag
 - StoreKit 付款框仍要人工记录，cron 无法自动读取；
 - 不要把原始账号、收据、Cookie 发到公开仓库；日志快照只进私有仓库。
 
+### 候选 SKU 槽位测试
+
+诊断页新增「候选 SKU 槽位测试」：
+
+- 输入候选目标 SKU（每行一个）和源槽位 SKU（默认 `g1.ios.30tb.ai.pro.m`、`g1.ios.20tb.m.v2`、`g1.ios.2tb.ai.m` 等）；
+- 页面自动备份当前 `g1.sku.mappings.v1` 到 `g1.acq.diag.mapping.backup.v1`，写入本轮测试映射；
+- 彻底划掉 Google One / Google App 后重新打开方案页，App 会向 StoreKit 查询被映射后的目标 SKU；观察哪些槽位显示价格；
+- 候选多于槽位时点「下一轮」按顺序继续；测完点「恢复测试前映射」还原。
+
+限制：一次最多 10 个槽位；只说明 StoreKit 认识/能显示价格，不代表能买；不会发起购买；不是批量枚举。普通 iPhone 上无法像 Android `BillingClient` 那样枚举任意候选，批量扫描需要越狱/TrollStore + Frida 注入 Google One 的 StoreKit 查询。
+
 ## 六、代码级验证记录
 
 在本机用 Node 模拟 Shadowrocket 脚本环境验证过：

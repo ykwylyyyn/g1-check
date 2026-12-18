@@ -188,4 +188,33 @@ const cronRun = run(cronStore, null, httpClient);
 assert.ok(cronRun.doneArg, "cron should call $done");
 assert.strictEqual(posts.length, 2);
 
+// 15. Slot candidate test: write mappings, backup, next, restore
+let slotRun = run({ "g1.debug.logs.v1": JSON.stringify([log()]) }, {
+  url: PAGE + "?format=json",
+  method: "POST",
+  body: "action=slot-test&candidates=com.google.one.30tb.m%0Ag1.ios.20tb.m&slots=g1.ios.30tb.ai.pro.m%0Ag1.ios.20tb.m.v2&offset=0"
+});
+let slotJson = JSON.parse(slotRun.doneArg.response.body);
+assert.strictEqual(slotJson.ok, true);
+assert.strictEqual(slotJson.report.slotTest.pairs.length, 2);
+assert.strictEqual(slotJson.report.slotTest.pairs[0].from, "g1.ios.30tb.ai.pro.m");
+assert.strictEqual(slotJson.report.slotTest.pairs[0].to, "com.google.one.30tb.m");
+assert.strictEqual(slotJson.report.mappingConfig.status, "custom");
+assert.strictEqual(slotJson.report.mappingConfig.rules.length, 2);
+assert.ok(slotRun.data["g1.acq.diag.mapping.backup.v1"], "backup should be written");
+
+// 16. Next round with no remaining candidates should error
+let nextRun = run(slotRun.data, { url: PAGE + "?format=json", method: "POST", body: "action=slot-next" });
+let nextJson = JSON.parse(nextRun.doneArg.response.body);
+assert.strictEqual(nextJson.ok, false);
+assert.ok(nextJson.error.includes("全部测试完"));
+
+// 17. Restore previous mapping
+let restoreRun = run(slotRun.data, { url: PAGE + "?format=json", method: "POST", body: "action=slot-restore" });
+let restoreJson = JSON.parse(restoreRun.doneArg.response.body);
+assert.strictEqual(restoreJson.ok, true);
+assert.strictEqual(restoreJson.report.mappingConfig.status, "default");
+assert.strictEqual(restoreJson.report.slotTest.pairs.length, 0);
+assert.ok(!restoreRun.data["g1.acq.diag.mapping.backup.v1"]);
+
 console.log("g1-acq-diag tests passed");

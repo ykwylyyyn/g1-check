@@ -124,6 +124,23 @@ https://one.google.com:8443/g1diag
 
 Token 只保存在手机 Shadowrocket 的持久化存储，不会显示在页面、日志或公开仓库。要停止同步，取消勾选并保存即可。
 
+### 候选 SKU 槽位测试（可选）
+
+诊断页 → 「候选 SKU 槽位测试」可以把候选目标 SKU 映射到当前方案页的源槽位，观察 StoreKit 是否显示价格：
+
+1. 候选 SKU 每行一个（例如 `com.google.one.30tb.m`、`com.google.GoogleMobile.30tb.m`、`g1.ios.20tb.m` 等）；
+2. 源槽位默认已填 `g1.ios.30tb.ai.pro.m`、`g1.ios.20tb.m.v2`、`g1.ios.2tb.ai.m` 等，可按需修改；
+3. 点「开始本轮测试」→ 页面会备份当前映射并写入测试映射；
+4. 彻底划掉 Google One / Google App，重新打开并进入方案页；看哪些槽位显示价格，回到诊断页看「最新改写」是否命中；
+5. 候选多于槽位时点「下一轮」；测完点「恢复测试前映射」还原。
+
+注意：
+
+- 测试只改映射，**不会发起购买**；只观察价格/报错，不要确认付款；
+- 一次最多 10 个槽位，不是批量枚举；
+- 显示价格只说明 StoreKit 认识该 SKU，不代表一定能买（30TB 显示 ₺8,999.99 后仍 `Unable to Complete Purchase` 就是例子）；
+- 真正的批量扫描需要越狱/TrollStore + Frida hook Google One 的 StoreKit 查询，普通 Shadowrocket 做不到。
+
 完整的工作链路、失效原因和页面读数说明见 [G1-ACQ-诊断与失效分析.md](G1-ACQ-诊断与失效分析.md)。
 
 ## 如何核对

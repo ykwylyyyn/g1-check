@@ -22,6 +22,8 @@
   var DEBUG_KEY = "g1.debug.logs.v1";
   var MANUAL_KEY = "g1.acq.diag.manual.v1";
   var SYNC_KEY = "g1.acq.diag.sync.v1";
+  var SLOT_KEY = "g1.acq.diag.slottest.v1";
+  var BACKUP_KEY = "g1.acq.diag.mapping.backup.v1";
   var MAX_LOGS = 25;
   var MAX_SKUS = 300;
 
@@ -228,6 +230,12 @@
     return writeJSON(SYNC_KEY, sync);
   }
 
+  function randomHex(length) {
+    var value = "";
+    for (var i = 0; i < length; i++) value += Math.floor(Math.random() * 16).toString(16);
+    return value;
+  }
+
   function hashString(value) {
     var hash = 2166136261;
     for (var i = 0; i < value.length; i++) {
@@ -269,7 +277,8 @@
         mode: report.mappingConfig.mode,
         rules: report.mappingConfig.rules,
         enabledRules: report.mappingConfig.enabledRules,
-        error: report.mappingConfig.error
+        error: report.mappingConfig.error,
+        slotTest: report.slotTest
       },
       test: report.test,
       manual: report.manual,
@@ -393,6 +402,129 @@
 
   function isPurchaseErrorNote(value) {
     return /Unable to Complete Purchase|Try again later|contact the developer|购买交易未完成|无法完成购买/i.test(str(value, 300));
+  }
+
+  function parseSkuList(value, max, label) {
+    var parts = str(value, 8000).split(/[\s,;]+/);
+    var items = [];
+    var seen = Object.create(null);
+    for (var i = 0; i < parts.length; i++) {
+      var item = parts[i].replace(/^\s+|\s+$/g, "");
+      if (!item) continue;
+      if (!sku(item)) return { ok: false, error: label + " 格式不正确：" + item.slice(0, 80) };
+      if (!seen[item]) {
+        seen[item] = true;
+        items.push(item);
+      }
+    }
+    if (items.length > max) return { ok: false, error: label + " 最多 " + max + " 个。" };
+    return { ok: true, items: items };
+  }
+
+  function getSlotTest() {
+    var raw = readJSON(SLOT_KEY);
+    if (!raw || typeof raw !== "object" || Array.isArray(raw)) raw = {};
+    var pairs = [];
+    arr(raw.pairs, 20).forEach(function (pair) {
+      if (!pair || typeof pair !== "object") return;
+      var from = sku(pair.from);
+      var to = sku(pair.to);
+      if (from && to) pairs.push({ from: from, to: to, status: classify(to) });
+    });
+    return {
+      candidates: arr(raw.candidates, 100).map(sku).filter(function (v) { return !!v; }),
+      slots: arr(raw.slots, 10).map(sku).filter(function (v) { return !!v; }),
+      offset: num(raw.offset, 1000000),
+      consumed: num(raw.consumed, 1000000),
+      assignedCount: num(raw.assignedCount, 1000000),
+      round: num(raw.round, 1000000),
+      updatedAt: iso(raw.updatedAt) || "",
+      pairs: pairs,
+      backupAvailable: !!readJSON(BACKUP_KEY)
+    };
+  }
+
+  function runSlotTest(candidates, slots, offset) {
+    if (!candidates.length) return { ok: false, error: "请填写候选 SKU（每行一个）。" };
+    if (!slots.length) return { ok: false, error: "请填写源槽位 SKU（每行一个）。" };
+    if (offset < 0) offset = 0;
+    if (offset >= candidates.length) return { ok: false, error: "候选已全部测试完。" };
+    var pairs = [];
+    var rules = [];
+    var consumed = Math.min(slots.length, candidates.length - offset);
+    for (var i = 0; i < consumed; i++) {
+      var from = slots[i];
+      var to = candidates[offset + i];
+      if (from === to) continue;
+      pairs.push({ from: from, to: to });
+      rules.push({ id: "rule-" + randomHex(16), match: "exact", from: from, to: to, enabled: true });
+    }
+    if (!pairs.length) return { ok: false, error: "没有可测试的映射（候选与源相同或候选不足）。" };
+    var backup = readJSON(BACKUP_KEY);
+    if (!backup) {
+      var rawMapping = storageAvailable ? store.read(MAPPING_KEY) : null;
+      backup = {
+        schemaVersion: 1,
+        had: typeof rawMapping === "string" && rawMapping !== "",
+        raw: typeof rawMapping === "string" ? rawMapping : "",
+        savedAt: new Date().toISOString()
+      };
+      if (!writeJSON(BACKUP_KEY, backup)) return { ok: false, error: "备份当前映射失败。" };
+    }
+    var mapping = {
+      schemaVersion: 1,
+      revision: randomHex(48),
+      updatedAt: new Date().toISOString(),
+      customized: true,
+      rules: rules
+    };
+    if (!writeJSON(MAPPING_KEY, mapping)) return { ok: false, error: "写入映射失败。" };
+    var previous = getSlotTest();
+    var state = {
+      schemaVersion: 1,
+      candidates: candidates,
+      slots: slots,
+      offset: offset,
+      consumed: consumed,
+      assignedCount: pairs.length,
+      round: (previous.round || 0) + 1,
+      updatedAt: new Date().toISOString(),
+      pairs: pairs
+    };
+    if (!writeJSON(SLOT_KEY, state)) return { ok: false, error: "写入测试状态失败。" };
+    return { ok: true };
+  }
+
+  function handleSlotTest(fields) {
+    if (!fields) return { ok: false, error: "表单编码异常。" };
+    if (fields.action === "slot-next") {
+      var current = getSlotTest();
+      var nextOffset = current.offset + (current.consumed || current.assignedCount);
+      return runSlotTest(current.candidates, current.slots, nextOffset);
+    }
+    var candidates = parseSkuList(fields.candidates, 100, "候选 SKU");
+    if (!candidates.ok) return candidates;
+    var slots = parseSkuList(fields.slots, 10, "源槽位 SKU");
+    if (!slots.ok) return slots;
+    var offset = num(fields.offset, 1000000);
+    return runSlotTest(candidates.items, slots.items, offset);
+  }
+
+  function handleSlotRestore() {
+    var backup = readJSON(BACKUP_KEY);
+    if (!backup || typeof backup !== "object") return { ok: false, error: "没有可恢复的映射备份。" };
+    try {
+      if (backup.had && typeof backup.raw === "string" && backup.raw) {
+        store.write(backup.raw, MAPPING_KEY);
+      } else {
+        store.write("", MAPPING_KEY);
+      }
+      store.write("", BACKUP_KEY);
+      store.write("", SLOT_KEY);
+    } catch (error) {
+      return { ok: false, error: "恢复映射失败。" };
+    }
+    return { ok: true };
   }
 
   function defaults() {
@@ -953,6 +1085,7 @@
       scan: scan,
       manual: manual,
       sync: getSync(),
+      slotTest: getSlotTest(),
       debugLogs: getLogs()
     };
     report.chain = buildChain(report);
@@ -1023,6 +1156,9 @@
     var syncMessage = "";
     var syncError = "";
     var syncFormInitialized = false;
+    var slotMessage = "";
+    var slotError = "";
+    var slotFormInitialized = false;
 
     function $(id) { return document.getElementById(id); }
     function esc(value) {
@@ -1148,6 +1284,42 @@
       if ($("syncStatus")) $("syncStatus").innerHTML = html;
     }
 
+    function renderSlotTest(r) {
+      var st = r.slotTest || {};
+      if (!$("slotForm")) return;
+      if (!slotFormInitialized) {
+        if ($("slotSlots") && !$("slotSlots").value) {
+          $("slotSlots").value = [
+            "g1.ios.30tb.ai.pro.m",
+            "g1.ios.20tb.m.v2",
+            "g1.ios.2tb.ai.m",
+            "g1.ios.2tb.ai.a",
+            "g1.ios.helium.m",
+            "g1.ios.100gb.m",
+            "g1.ios.2tb.m",
+            "g1.ios.2tb.a"
+          ].join("\n");
+        }
+        slotFormInitialized = true;
+      }
+      var pairs = st.pairs || [];
+      var nextOffset = (st.offset || 0) + (st.consumed || st.assignedCount || 0);
+      var canNext = (st.candidates || []).length > nextOffset;
+      if ($("slotNextBtn")) $("slotNextBtn").disabled = !canNext;
+      if ($("slotRestoreBtn")) $("slotRestoreBtn").disabled = !st.backupAvailable;
+      var html = '<p><strong>状态：</strong>轮次 ' + esc(st.round || 0) + ' · 候选 ' + esc((st.candidates || []).length) + ' 个 · 已分配 ' + esc((st.pairs || []).length) + ' 个 · 已消耗 ' + esc(nextOffset) + ' 个 · 备份 ' + (st.backupAvailable ? badge("有", "good") : badge("无", "info")) + '</p>';
+      if (pairs.length) {
+        html += '<div class="scroll"><table><thead><tr><th>源槽位</th><th>候选目标</th><th>已知状态</th></tr></thead><tbody>' + pairs.map(function (pair) {
+          return '<tr><td><code>' + esc(pair.from) + '</code></td><td><code>' + esc(pair.to) + '</code></td><td>' + (pair.status ? targetBadge(pair.status) : '<span class="muted">未知</span>') + '</td></tr>';
+        }).join("") + '</tbody></table></div>';
+      } else {
+        html += '<p class="muted">还没有测试映射。填写候选 SKU 和源槽位后点「开始本轮测试」。</p>';
+      }
+      html += '<p class="muted">写入映射后：彻底划掉 Google One / Google App → 重新打开 → 进入方案页 → 看哪些槽位显示价格；回到本页看「最新改写」是否命中。不要确认付款。</p>';
+      html += (slotMessage ? '<div class="good-box">' + esc(slotMessage) + '</div>' : "") + (slotError ? '<div class="error">' + esc(slotError) + '</div>' : "");
+      if ($("slotStatus")) $("slotStatus").innerHTML = html;
+    }
+
     function renderMeta(r) {
       var c = r.chain || {};
       $("meta").innerHTML = '<span class="muted">页面版本 ' + esc(r.diagVersion) + ' · 最近轮询 ' + esc(fmt(lastPollAt)) + ' · 日志 ' + ((c.counts && c.counts.logs) || 0) + ' 条 · 本次会话 ' + esc(fmt(sessionStart)) + '</span>' +
@@ -1170,6 +1342,7 @@
       renderLatest(r);
       renderLogs(r);
       renderSync(r);
+      renderSlotTest(r);
       renderMeta(r);
     }
 
@@ -1338,6 +1511,85 @@
         .then(function () { button.disabled = false; });
     });
 
+    $("slotForm").addEventListener("submit", function (event) {
+      event.preventDefault();
+      slotMessage = "";
+      slotError = "";
+      var form = $("slotForm");
+      var data = new URLSearchParams();
+      data.append("action", "slot-test");
+      data.append("candidates", form.elements.candidates.value);
+      data.append("slots", form.elements.slots.value);
+      data.append("offset", "0");
+      fetch("?format=json", {
+        method: "POST",
+        headers: { "Content-Type": "application/x-www-form-urlencoded" },
+        body: data.toString()
+      })
+        .then(function (response) { return response.json(); })
+        .then(function (result) {
+          if (result && result.ok && result.report) {
+            slotMessage = "已写入本轮测试映射。请彻底划掉 Google One / Google App 后重新打开方案页，观察哪些槽位显示价格；不要确认付款。";
+            render(result.report);
+          } else {
+            slotError = "测试失败：" + ((result && result.error) || "未知错误");
+            renderSlotTest(state);
+          }
+        })
+        .catch(function (error) {
+          slotError = "测试失败：" + (error && error.message ? error.message : "网络/脚本错误");
+          renderSlotTest(state);
+        });
+    });
+
+    $("slotNextBtn").addEventListener("click", function () {
+      slotMessage = "";
+      slotError = "";
+      fetch("?format=json", {
+        method: "POST",
+        headers: { "Content-Type": "application/x-www-form-urlencoded" },
+        body: "action=slot-next"
+      })
+        .then(function (response) { return response.json(); })
+        .then(function (result) {
+          if (result && result.ok && result.report) {
+            slotMessage = "已写入下一轮测试映射。请彻底划掉 App 后重新打开方案页，观察价格；不要确认付款。";
+            render(result.report);
+          } else {
+            slotError = "下一轮失败：" + ((result && result.error) || "未知错误");
+            renderSlotTest(state);
+          }
+        })
+        .catch(function (error) {
+          slotError = "下一轮失败：" + (error && error.message ? error.message : "网络/脚本错误");
+          renderSlotTest(state);
+        });
+    });
+
+    $("slotRestoreBtn").addEventListener("click", function () {
+      slotMessage = "";
+      slotError = "";
+      fetch("?format=json", {
+        method: "POST",
+        headers: { "Content-Type": "application/x-www-form-urlencoded" },
+        body: "action=slot-restore"
+      })
+        .then(function (response) { return response.json(); })
+        .then(function (result) {
+          if (result && result.ok && result.report) {
+            slotMessage = "已恢复测试前映射。";
+            render(result.report);
+          } else {
+            slotError = "恢复失败：" + ((result && result.error) || "未知错误");
+            renderSlotTest(state);
+          }
+        })
+        .catch(function (error) {
+          slotError = "恢复失败：" + (error && error.message ? error.message : "网络/脚本错误");
+          renderSlotTest(state);
+        });
+    });
+
     render(initial);
     setInterval(poll, 2000);
     poll();
@@ -1442,6 +1694,14 @@
       '<div class="form-row"><label>GitHub Token（留空保持当前）<input name="token" type="password" autocomplete="new-password" placeholder="github_pat_..."></label></div>' +
       '<div class="actions"><button type="submit">保存同步设置</button><button id="syncNowBtn" class="secondary" type="button">立即同步</button></div>' +
       '</form><div id="syncStatus"></div></details></section>' +
+      '<section><h2>候选 SKU 槽位测试</h2>' +
+      '<details><summary>把候选 SKU 映射到源槽位，观察 StoreKit 是否显示价格</summary>' +
+      '<p class="muted">测试会覆盖当前映射，开始前会自动备份；用「恢复测试前映射」还原。一次最多 10 个槽位，候选多于槽位时用「下一轮」。只观察价格/报错，<strong>不要确认付款</strong>。</p>' +
+      '<form id="slotForm" autocomplete="off">' +
+      '<div class="form-row"><label>候选目标 SKU（每行一个）<textarea name="candidates" id="slotCandidates" placeholder="com.google.one.30tb.m&#10;com.google.GoogleMobile.30tb.m&#10;..."></textarea></label></div>' +
+      '<div class="form-row"><label>源槽位 SKU（每行一个，按顺序分配）<textarea name="slots" id="slotSlots"></textarea></label></div>' +
+      '<div class="actions"><button type="submit">开始本轮测试</button><button id="slotNextBtn" class="secondary" type="button">下一轮</button><button id="slotRestoreBtn" class="secondary" type="button">恢复测试前映射</button></div>' +
+      '</form><div id="slotStatus"></div></details></section>' +
       '<section><h2>最新改写与人工记录</h2><div id="latest"><p class="muted">正在读取…</p></div></section>' +
       '<section><h2>实时日志（最近 12 条）</h2><div id="meta"></div><div id="logs"><p class="muted">正在读取…</p></div></section>' +
       '<section><h2>已知失效/风险 SKU</h2><div class="scroll"><table><thead><tr><th>SKU</th><th>状态</th><th>依据</th></tr></thead><tbody>' + knownRows + '</tbody></table></div>' +
@@ -1480,6 +1740,24 @@
     var fields = parseForm(typeof $request.body === "string" ? $request.body : "");
     if (!fields) {
       $done({ response: { status: 400, headers: { "Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-store" }, body: JSON.stringify({ ok: false, error: "表单编码异常。" }) } });
+      return;
+    }
+    if (fields.action === "slot-test" || fields.action === "slot-next") {
+      var slotResult = handleSlotTest(fields);
+      if (slotResult.ok) {
+        $done({ response: { status: 200, headers: { "Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-store" }, body: JSON.stringify({ ok: true, report: buildReport() }) } });
+      } else {
+        $done({ response: { status: 400, headers: { "Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-store" }, body: JSON.stringify({ ok: false, error: slotResult.error || "测试映射失败" }) } });
+      }
+      return;
+    }
+    if (fields.action === "slot-restore") {
+      var restoreResult = handleSlotRestore();
+      if (restoreResult.ok) {
+        $done({ response: { status: 200, headers: { "Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-store" }, body: JSON.stringify({ ok: true, report: buildReport() }) } });
+      } else {
+        $done({ response: { status: 400, headers: { "Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-store" }, body: JSON.stringify({ ok: false, error: restoreResult.error || "恢复失败" }) } });
+      }
       return;
     }
     if (fields.action === "sync-config") {
